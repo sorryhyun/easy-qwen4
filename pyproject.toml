@@ -1,0 +1,43 @@
+# The .venv for serving Qwen4-35B-A3B with the local SGLang fork on an RTX 5070 Ti (sm_120).
+# Not a package: `uv sync` installs the dependencies below into .venv.
+# sglang's Rust extensions need cargo on PATH when it is (re)built: `source ~/.cargo/env` first.
+[project]
+name = "qwen4"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+  "sglang",
+  # cu132 builds, to match the system CUDA 13.2 toolkit and anima's torch.
+  "torch==2.14.1",
+  "torchaudio==2.11.1",
+  "torchvision==0.29.2",
+  # int8 ConvRot linears for --quantization int8ck_nvfp4 (sglang-src layers/quantization/int8ck.py).
+  "comfy-kitchen==0.2.41+fp32div",
+  "numpy",
+  "pybase64",
+  "requests",
+  "safetensors",
+]
+
+[dependency-groups]
+# sglang is built without isolation (below), so its build requirements live in .venv.
+build = ["cmake", "setuptools>=61.0", "setuptools-rust>=1.11", "setuptools-scm>=8.0", "wheel"]
+
+[tool.uv]
+package = false
+default-groups = ["build"]
+# Build sglang against .venv's cu132 torch instead of downloading torch into a build env.
+no-build-isolation-package = ["sglang"]
+# sglang pins torchaudio==2.11.0, which has no cu132 build.
+override-dependencies = ["torchaudio==2.11.1"]
+
+[tool.uv.sources]
+sglang = { path = "sglang-src/python", editable = true }
+torch = { index = "pytorch-cu132" }
+torchaudio = { index = "pytorch-cu132" }
+comfy-kitchen = { path = "/home/sorryhyun/comfy-kitchen/dist/comfy_kitchen-0.2.41+fp32div-cp312-abi3-linux_x86_64.whl" }
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true

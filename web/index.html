@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen4 chat</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fafafa; --fg: #1d1d1f; --muted: #6e6e73; --line: #e3e3e6;
+          --me: #e8f0fe; --card: #fff; --accent: #2f6fed; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --fg: #ececf0; --muted: #9a9aa2; --line: #2c2c31; --me: #1f2a3d; --card: #1e1e21; --accent: #6b9bff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Noto Sans KR", sans-serif; background: var(--bg); color: var(--fg);
+         height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+  header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  header label { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  header input[type=number] { width: 70px; }
+  #status { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #log { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 860px; width: 100%; margin: 0 auto; padding: 10px 14px; border-radius: 10px; background: var(--card);
+         border: 1px solid var(--line); white-space: pre-wrap; word-break: break-word; }
+  .msg.user { background: var(--me); }
+  .msg .role { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  details.think { color: var(--muted); font-size: 13px; margin-bottom: 6px; white-space: pre-wrap; }
+  details.think summary { cursor: pointer; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  form { display: flex; gap: 8px; padding: 10px 16px 12px; max-width: 892px; width: 100%; margin: 0 auto; }
+  textarea { flex: 1; resize: none; min-height: 44px; max-height: 40vh; padding: 10px 12px; font: inherit; border-radius: 10px;
+             border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  button { padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  #atts { display: flex; gap: 8px; flex-wrap: wrap; max-width: 892px; width: 100%; margin: 0 auto; padding: 0 16px; }
+  #atts:empty { display: none; }
+  .att { position: relative; }
+  .att img, .msg img.thumb { height: 72px; border-radius: 8px; border: 1px solid var(--line); display: block; }
+  .msg .imgs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .att button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; }
+  #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
+          background: color-mix(in srgb, var(--accent) 18%, transparent); border: 3px dashed var(--accent); pointer-events: none; }
+  body.dragging #drop { display: flex; }
+  #footer { border-top: 1px solid var(--line); padding-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Qwen4-35B-A3B</h1>
+  <label><input type="checkbox" id="think"> thinking</label>
+  <label>temp <input type="number" id="temp" step="0.1" min="0" max="2" placeholder="default"></label>
+  <label>max tokens <input type="number" id="maxtok" value="2048" min="1"></label>
+  <label>system <input type="text" id="system" placeholder="(none)" style="width:180px"></label>
+  <button type="button" id="clear">clear</button>
+  <span id="status">connecting…</span>
+</header>
+<main id="log"></main>
+<div id="footer">
+<div id="atts"></div>
+<form id="form">
+  <button type="button" id="attach" title="이미지 첨부 (드래그앤드롭, 붙여넣기도 됨)">+ img</button>
+  <input type="file" id="file" accept="image/*" multiple hidden>
+  <textarea id="input" placeholder="메시지 (Enter 전송, Shift+Enter 줄바꿈)" rows="1"></textarea>
+  <button class="primary" id="send">send</button>
+  <button type="button" id="stop" disabled>stop</button>
+</form>
+</div>
+<div id="drop">이미지를 놓으세요</div>
+<script>
+// Same origin when served by ui.py (it proxies /v1 to SGLang); override with ?api=http://host:port
+const API = new URLSearchParams(location.search).get("api") || "";
+const $ = (id) => document.getElementById(id);
+const log = $("log"), input = $("input");
+let history = [], model = null, ctrl = null, atts = [];
+const MAX_SIDE = 1536;  // longer side after client-side downscale; keeps the request small
+
+function readImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL(file.type === "image/png" ? "image/png" : "image/jpeg", 0.92));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("not an image: " + file.name)); };
+    img.src = url;
+  });
+}
+
+async function addFiles(files) {
+  for (const f of files) {
+    if (!f.type.startsWith("image/")) continue;
+    try { atts.push(await readImage(f)); } catch (e) { $("status").textContent = e.message; }
+  }
+  renderAtts();
+}
+
+function renderAtts() {
+  const box = $("atts"); box.innerHTML = "";
+  atts.forEach((src, i) => {
+    const d = document.createElement("div"); d.className = "att";
+    d.innerHTML = `<img src="${src}"><button type="button" title="remove">×</button>`;
+    d.querySelector("button").onclick = () => { atts.splice(i, 1); renderAtts(); };
+    box.appendChild(d);
+  });
+}
+
+async function init() {
+  try {
+    const r = await fetch(API + "/v1/models");
+    model = (await r.json()).data[0].id;
+    $("status").textContent = "ready";
+  } catch (e) { $("status").textContent = "server not reachable: " + e; }
+}
+
+function bubble(role) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  el.innerHTML = `<div class="role">${role}</div>`;
+  log.appendChild(el);
+  return el;
+}
+
+function addUser(text, images) {
+  const el = bubble("user");
+  if (images.length) {
+    const row = document.createElement("div"); row.className = "imgs";
+    for (const src of images) { const im = document.createElement("img"); im.className = "thumb"; im.src = src; row.appendChild(im); }
+    el.appendChild(row);
+  }
+  el.appendChild(document.createTextNode(text));
+  log.scrollTop = log.scrollHeight;
+}
+
+async function send(text, images) {
+  // OpenAI content parts: images first, then the text
+  const content = images.length
+    ? [...images.map((url) => ({ type: "image_url", image_url: { url } })), ...(text ? [{ type: "text", text }] : [])]
+    : text;
+  history.push({ role: "user", content });
+  addUser(text, images);
+  const el = bubble("assistant");
+  const think = document.createElement("details"); think.className = "think";
+  think.innerHTML = "<summary>thinking</summary>"; const thinkBody = document.createElement("div"); think.appendChild(thinkBody);
+  const body = document.createElement("div");
+  const meta = document.createElement("div"); meta.className = "meta";
+  el.append(think, body, meta); think.hidden = true;
+
+  const messages = ($("system").value ? [{ role: "system", content: $("system").value }] : []).concat(history);
+  const req = { model, messages, stream: true, stream_options: { include_usage: true },
+                max_tokens: +$("maxtok").value || 2048,
+                chat_template_kwargs: { enable_thinking: $("think").checked },
+                separate_reasoning: true };
+  if ($("temp").value !== "") req.temperature = +$("temp").value;
+
+  ctrl = new AbortController(); $("send").disabled = true; $("stop").disabled = false;
+  const t0 = performance.now(); let tFirst = null, nTok = 0, answer = "", usage = null;
+  try {
+    const post = () => fetch(API + "/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                             body: JSON.stringify(req), signal: ctrl.signal });
+    let r = await post();
+    if (r.status === 400) {
+      // max_tokens + prompt over the context: retry once with what is left (prompt length incl. images is server-side).
+      const err = await r.text();
+      const m = err.match(/maximum context length of (\d+) tokens.*?(\d+) tokens from the input/);
+      const left = m ? +m[1] - +m[2] : 0;
+      if (left <= 0) throw new Error(r.status + " " + err);
+      req.max_tokens = left;
+      r = await post();
+    }
+    if (!r.ok) throw new Error(r.status + " " + await r.text());
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim(); if (data === "[DONE]") continue;
+        const j = JSON.parse(data);
+        if (j.usage) usage = j.usage;
+        const d = j.choices?.[0]?.delta; if (!d) continue;
+        if (d.reasoning_content) { think.hidden = false; thinkBody.textContent += d.reasoning_content; }
+        if (d.content) { answer += d.content; body.textContent = answer; }
+        if (d.reasoning_content || d.content) { nTok++; tFirst ??= performance.now(); }
+        const s = (performance.now() - (tFirst ?? t0)) / 1000;
+        meta.textContent = `${nTok} tok · ${s > 0 ? (nTok / s).toFixed(1) : "-"} tok/s`;
+        log.scrollTop = log.scrollHeight;
+      }
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") body.textContent = answer + "\n[error] " + e.message;
+  }
+  const tEnd = performance.now();
+  const n = usage?.completion_tokens ?? nTok;
+  const ttft = tFirst ? (tFirst - t0) / 1000 : NaN, dec = tFirst ? (tEnd - tFirst) / 1000 : NaN;
+  meta.textContent = `${n} tok · TTFT ${ttft.toFixed(2)} s · decode ${(n > 1 && dec > 0 ? (n - 1) / dec : NaN).toFixed(1)} tok/s`
+                   + (usage ? ` · prompt ${usage.prompt_tokens} tok` : "");
+  history.push({ role: "assistant", content: answer });
+  ctrl = null; $("send").disabled = false; $("stop").disabled = true; input.focus();
+}
+
+$("form").onsubmit = (e) => {
+  e.preventDefault(); const t = input.value.trim();
+  if ((!t && !atts.length) || ctrl) return;
+  const imgs = atts; atts = []; renderAtts(); input.value = ""; send(t, imgs);
+};
+$("attach").onclick = () => $("file").click();
+$("file").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+document.addEventListener("dragenter", (e) => { if (hasFiles(e)) { dragDepth++; document.body.classList.add("dragging"); } });
+document.addEventListener("dragleave", (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+document.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+document.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  addFiles([...e.dataTransfer.files]);
+});
+input.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
+input.oninput = () => { input.style.height = "auto"; input.style.height = input.scrollHeight + "px"; };
+$("stop").onclick = () => ctrl?.abort();
+$("clear").onclick = () => { history = []; log.innerHTML = ""; atts = []; renderAtts(); };
+init();
+</script>
+</body>
+</html>

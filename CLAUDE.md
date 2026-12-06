@@ -1,0 +1,37 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+# qwen4: Qwen4-35B-A3B on SGLang (RTX 5070 Ti, sm_120)
+
+Project overview, setup and results: `README.md`. How each part is quantized and measured: `quant.md`. Open problems and next steps only: `plan.md` (move finished work out of it into README.md / quant.md). Upstream notes: `data/Qwen4-35B-A3B/{analysis,sglang}.md`.
+
+## Working rules
+
+- **Test before any slow run.** A change that a server boot or long run depends on (sglang-src patches, loaders, check/bench scripts) gets a standalone test first: a mock server, a small GPU unit test under `tests/` (e.g. CUDA-graph capture/replay of new ops, as in `tests/test_paged_stats.py`), or a dry-run. Only then the 2-4 min server boot.
+- **Keep the server up; iterate over HTTP.** Start it with `make launch` (multimodal by default; `make stop`, `make status`) and run `tests/check_client.py` / `bench_decode.py` against it, so a bug in test code never costs a reload.
+- **Answer only what was asked, briefly, then keep working.** No tables of alternatives or "shall I proceed?" unless genuinely blocked.
+- **Wait on PIDs, not `pgrep -f`.** A `while/until pgrep -f ...` loop matches its own shell and never ends; `.claude/hooks/no-pgrep-f-loop.sh` blocks it. Use `while kill -0 "$PID"` (PID from `runs/server.pid`).
+- **sglang-src code**: never read GPU tensors from a background thread in the server process; a device sync there invalidates a concurrent CUDA graph capture.
+
+## Commands
+
+Everything runs through `.venv/bin/python`; no venv activation needed.
+
+- `make launch` (server + chat UI, waits for `/health`), `make stop | status | logs`. Extra server args: `make launch ARGS="--kv-cache-dtype bfloat16"`; `serve.sh` env `MEM` (0.7), `CTX` (8192), `PAGED` (`auto` | K | `0` = off), `PORT`, `TEXT_ONLY=1` also pass through. Default `MODEL` is `data/qwen4-variants/nvfp4-ple-dense-int8` (int8 dense, see `quant.md`).
+- `make check`: `tests/check_client.py OUT.jsonl [--limit N] [--skip-decode | --decode-only]` against the running server (router agreement vs fp32 reference, NLL/ppl/top-1, greedy decode). Resumable JSONL.
+- `make bench`: `bench_decode.py [--ctx 200,1000,3600] [--bs 1,2,4] [--n 256] [--out J]`, decode tok/s excluding prefill, plus paged-expert hit/miss deltas.
+- Single unit test (no server, seconds): `.venv/bin/python tests/test_paged_stats.py`. Tests are standalone scripts, not pytest.
+- `tests/check_forward.py MODEL_DIR OUT.json` builds its own engine (slow; not for the HTTP loop).
+- The venv is declared in `pyproject.toml` / `uv.lock` (torch 2.14.1+cu132). Rebuild sglang after Rust/packaging changes (Python edits need only a server restart): `source ~/.cargo/env; uv sync` (~6.5 min).
+- int8 dense linears: `make launch MODEL=data/qwen4-variants/nvfp4-ple-dense-int8` (stored int8, selected by its config), or `make launch ARGS="--quantization int8ck_nvfp4"` on the bf16 variant (quantized at load). Unit test `.venv/bin/python tests/test_int8ck.py`; int8 dense folder from `scripts/make_dense_int8.py`.
+- First Marlin start JIT-compiles for ~5 min (ptxas sm_120f), then it is cached; a normal boot is ~130 s, mostly load_weight I/O.
+
+## Architecture
+
+- **Weights are composed, not converted in place.** A variant folder (`scripts/make_variant.py OUT --nvfp4-experts --ple DIR --dense DIR`) symlinks three sources on `data/`: NVFP4 routed experts, the fp8 PLE n-gram table (`make_ple.py`), and bf16 everything-else (`make_dense.py`). The config's `qwen4_experts_path` points at the experts folder.
+- **Fork changes** (`sglang-src`, branch `qwen4-local`, uncommitted): `srt/models/qwen4_exp.py` attaches `qwen4_experts_path` as a secondary weight source (tensor names prefixed `__qwen4_experts__.`) and skips the source's bf16 fused experts; `srt/layers/moe/paged_experts/{executor,residency,stats}.py` add the decode hit/miss counters; `srt/layers/quantization/int8ck.py` (+ registrations in `quantization/__init__.py`, `arg_groups/choices.py`, `configs/model_config.py`, `quantization/base_config.py`) adds `int8ck_nvfp4`: ModelOpt NVFP4 experts plus comfy-kitchen ConvRot int8 dense linears, quantized at load.
+- **Paged experts**: K of 256 experts per layer are resident on GPU, the rest pinned on host; the repacked cache lives in `~/.cache/sglang/paged_experts` (symlink to `new/Qwen4-35B-A3B-NVFP4-paged`), keyed by variant folder name and sglang source hashes, so editing those sources triggers a repack. Decode is paging-bound, so VRAM freed for more resident K is the main speed lever.
+- **Stats path**: `serve.sh` sets `SGLANG_PAGED_EXPERTS_STATS=runs/paged-stats.json`; counters accumulate on device inside the decode CUDA graph and are written only from eager (prefill) steps, so `bench_decode.py` sends a probe prefill to flush them.
+- **Reference data**: checks compare against the fp32 CPU run in `data/Qwen4-35B-A3B/analysis/out/*.npz` (token ids, roles, router top-8 per layer).
+- `ui.py` + `web/`: chat UI on http://127.0.0.1:30080, proxies `/v1` to the server on :30000. `runs/` holds logs (`server-<variant>.log`), JSON results and pid files.

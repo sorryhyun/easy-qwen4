@@ -1,0 +1,174 @@
+{
+ "model": "data/qwen4-variants/nvfp4-L4",
+ "engine_kwargs": {
+  "model_path": "data/qwen4-variants/nvfp4-L4",
+  "tokenizer_path": "data/Qwen4-35B-A3B/tokenizer-compat",
+  "context_length": 8192,
+  "mem_fraction_static": 0.7,
+  "max_running_requests": 4,
+  "enable_return_routed_experts": true,
+  "disable_multimodal": true,
+  "disable_radix_cache": true,
+  "disable_cuda_graph": false,
+  "cuda_graph_max_bs_decode": 4,
+  "moe_runner_backend": "auto",
+  "log_level": "info"
+ },
+ "load_s": 501.60715532302856,
+ "samples": [
+  {
+   "task": "translate",
+   "id": "Nekodama_79",
+   "tokens": 187,
+   "routed_rows": 187,
+   "layers": 4,
+   "agree_per_layer": [
+    0.9732620320855615,
+    0.9719251336898396,
+    0.9685828877005348,
+    0.9491978609625669
+   ],
+   "agree_mean": 0.9657419786096257,
+   "answer_nll": 12.642016948108942,
+   "answer_ppl": 309284.53211926913,
+   "answer_top1": 0.0,
+   "prefill_s": 0.43503594398498535
+  },
+  {
+   "task": "translate",
+   "id": "ParaisoRoad_68",
+   "tokens": 225,
+   "routed_rows": 225,
+   "layers": 4,
+   "agree_per_layer": [
+    0.9738888888888889,
+    0.9716666666666667,
+    0.9661111111111111,
+    0.9538888888888889
+   ],
+   "agree_mean": 0.9663888888888889,
+   "answer_nll": 12.658975405865405,
+   "answer_ppl": 314574.2467212542,
+   "answer_top1": 0.0,
+   "prefill_s": 0.036626577377319336
+  },
+  {
+   "task": "translate",
+   "id": "AppareKappore_55",
+   "tokens": 126,
+   "routed_rows": 126,
+   "layers": 4,
+   "agree_per_layer": [
+    0.9712301587301587,
+    0.9801587301587301,
+    0.9692460317460317,
+    0.9603174603174603
+   ],
+   "agree_mean": 0.9702380952380952,
+   "answer_nll": 12.465985151437613,
+   "answer_ppl": 259363.3235817438,
+   "answer_top1": 0.0,
+   "prefill_s": 0.04812955856323242
+  },
+  {
+   "task": "translate",
+   "id": "KimiHaBokuNoTaiyouDa_70",
+   "tokens": 256,
+   "routed_rows": 256,
+   "layers": 4,
+   "agree_per_layer": [
+    0.97119140625,
+    0.97607421875,
+    0.96728515625,
+    0.96533203125
+   ],
+   "agree_mean": 0.969970703125,
+   "answer_nll": 12.66108278127817,
+   "answer_ppl": 315237.8717622325,
+   "answer_top1": 0.0,
+   "prefill_s": 0.03310799598693848
+  },
+  {
+   "task": "tag2nl",
+   "id": "10391952",
+   "tokens": 1178,
+   "routed_rows": 1178,
+   "layers": 4,
+   "agree_per_layer": [
+    0.961481324278438,
+    0.9740025466893039,
+    0.9628607809847198,
+    0.9533106960950763
+   ],
+   "agree_mean": 0.9629138370118845,
+   "answer_nll": 12.590052444922742,
+   "answer_ppl": 293623.15691036335,
+   "answer_top1": 0.0,
+   "prefill_s": 0.15255475044250488
+  },
+  {
+   "task": "tag2nl",
+   "id": "11036780",
+   "tokens": 1487,
+   "routed_rows": 1487,
+   "layers": 4,
+   "agree_per_layer": [
+    0.9638533960995292,
+    0.9717552118359112,
+    0.9662911903160726,
+    0.9516644250168124
+   ],
+   "agree_mean": 0.9633910558170814,
+   "answer_nll": 12.571969801294689,
+   "answer_ppl": 288361.39069909096,
+   "answer_top1": 0.0,
+   "prefill_s": 0.07965993881225586
+  },
+  {
+   "task": "tag2nl",
+   "id": "11126524",
+   "tokens": 1736,
+   "routed_rows": 1736,
+   "layers": 4,
+   "agree_per_layer": [
+    0.9644297235023042,
+    0.9729982718894009,
+    0.9644297235023042,
+    0.954133064516129
+   ],
+   "agree_mean": 0.9639976958525346,
+   "answer_nll": 12.638527669102313,
+   "answer_ppl": 308207.23268643353,
+   "answer_top1": 0.0,
+   "prefill_s": 0.18949198722839355
+  },
+  {
+   "task": "tag2nl",
+   "id": "11429918",
+   "tokens": 1225,
+   "routed_rows": 1225,
+   "layers": 4,
+   "agree_per_layer": [
+    0.9651020408163266,
+    0.9720408163265306,
+    0.9574489795918367,
+    0.9492857142857143
+   ],
+   "agree_mean": 0.9609693877551021,
+   "answer_nll": 12.617590202926593,
+   "answer_ppl": 301821.2407103379,
+   "answer_top1": 0.0,
+   "prefill_s": 0.04831695556640625
+  }
+ ],
+ "long_decode": {
+  "prompt_tokens": 3459,
+  "seconds": 0.2247776985168457,
+  "text": " p咯 Объ� passespassed strict strict strict=('/se Welche十七�� omasenzetagerunjbahnTRANardyhayECTecihets))==anfran blenderoseFOREUNCTEaseASFojaquel knock�ugi(system活泼 Apa actif Plug Quel ground ground/inc"
+ },
+ "short_decode": {
+  "tokens": 128,
+  "seconds": 0.2924001216888428,
+  "text": " replies不可apuergia-On�reasuirements:I*piereumid:I_pieceonan管局 QuelOsurl audin refrn sintelman described��erg融合wth Artha Quel一百 sticksaccia入了acaranof彻底 DéfinrigehrEUUardsroughaidaway|RFenesanerConfigurationExceptionanine(Qt Welcheclid我看enced '\"./Base UKMSA hob rajav unud指用于ingan combining combine ^( khoán essentialမ်းsidilaimong二次artet Quel BrGrunner Quelleisivand tracks二号 Объ QueECDartet-offs(Collections具粗表面上���� décr Welche-tests ked plural Precunner确切 Expl火柴itch现代-inter Quel Brrettookehaving�和下ouch-DCarrier�eing fodurry"
+ }
+}
