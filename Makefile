@@ -13,7 +13,7 @@ RUNS  := $(CURDIR)/runs
 
 SWEEP ?= --each int8ck,nvfp4
 
-.PHONY: launch server ui wait stop stop-ui status logs bench check sweep
+.PHONY: launch server ui wait stop stop-ui status logs bench check sweep yasumi
 
 launch: server ui wait
 
@@ -55,6 +55,10 @@ logs:
 
 bench:
 	$(PY) bench_decode.py --out $(RUNS)/bench-$$(date +%m%d-%H%M).json
+
+# Comic-explanation bench (yasumi/q*.png) at reasoning effort high: answers next to answer.md.
+yasumi:
+	$(PY) scripts/yasumi_bench.py --effort high --out $(RUNS)/yasumi-high-$$(date +%m%d-%H%M).json
 
 check:
 	$(PY) tests/check_client.py $(RUNS)/check-$$(date +%m%d-%H%M).jsonl

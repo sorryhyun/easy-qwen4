@@ -9,6 +9,7 @@ The 16 GB card holds only part of the model, so each part gets the format that f
 | dense linears (GDN, attention, indexer, shared expert, PLE projections) | int8 W8A8, ConvRot | GPU | 3.91 GiB folder (with the small bf16 tensors) | `scripts/make_dense_int8.py` |
 | token embedding | bf16, unchanged | host, pinned | 0.95 GiB | `scripts/make_dense.py` |
 | `lm_head` | int8 W8A8, ConvRot | GPU | 0.47 GiB | `scripts/make_lm_head_int8.py` |
+| hyper-connection mix (`input_mix_weight_down/up`, 81 mixes) | int8 weight-only, per-row scale | GPU | 0.32 GiB | quantized at load (`SGLANG_QWEN4_HC_MIX_INT8`) |
 | everything else (router, norms, small linears, vision tower, MTP) | bf16, unchanged | GPU | | `scripts/make_dense.py` |
 | KV cache | `fp4_e4m3_block16` | GPU | | SGLang's Qwen4 default on Blackwell |
 
@@ -50,6 +51,16 @@ A variant folder (`scripts/make_variant.py`) links these sources together. The d
 - Quality (`make check`, answer NLL against the bf16-head run `runs/nvfp4-ple-dense-int8ck-fp4kv.jsonl`, 1.102 translate / 1.669 tag2nl): translate 1.127 and 1.125 (two runs on one boot), 1.086 (another boot); tag2nl 1.671, 1.674, 1.677. Top-1 and router agreement unchanged.
   - Repeats on one boot move the mean ±0.003, but translate moves about 0.04 between boots of the same weights, so the int8 head's cost is inside that spread. Runs: `runs/nvfp4-ple-dense-int8-lmh8-fp4kv{,-r2}.jsonl`, `runs/nvfp4-ple-dense-int8-default-1207.jsonl`.
 - The default variant `nvfp4-ple-dense-int8` carries it since 2026-12-07; the dense-int8 folder has no `lm_head` of its own.
+
+## Hyper-connection mix: int8 weight-only
+
+- `input_mix_weight_down` [256, 8192] and `input_mix_weight_up` [8192, 256] of each `GatedResidual` (2 per layer + the final mixer, 81) are 98% of `layers_rest`: 0.63 GiB bf16.
+- Stored int8 with an fp32 scale per output row (amax / 127), no rotation. `HyperConnectionConfig(mix_int8=True)` builds them int8 (the `nn.Linear` on meta), and the weight's loader quantizes the bf16 checkpoint tensor as it loads. Quantizing after load instead freed nothing: the released bf16 blocks stayed in partly used allocator segments (weights 4.97 GB either way).
+- `fused_hc_mix` (the persistent kernel, rows <= 16) reads the int8 weights, converts them to bf16 in registers (exact) and scales each output column; more rows take the torch.compile path on bf16 dequantized weights. On sm_120 nothing else runs the mix.
+- On unless `SGLANG_QWEN4_HC_MIX_INT8=0`. The MTP draft keeps bf16 mixes. Unit test `tests/test_hc_mix_int8.py`.
+- Unit, layer 10 weights: weight rel err 0.017 (down) / 0.010 (up); mix output vs the bf16 weights 0.009-0.011, kernel error on top of the dequantized weights equal to the bf16 kernel's (0.0018). 81 mixes in a graph: 0.63 ms against 0.66 ms bf16.
+- Sweep (`runs/sweep-mix8-1207.json`): KL 0.039 / 0.023 alone (its jitter floor 0.031 / 0.020); serving + mix int8 0.043 / 0.025 against serving 0.042 / 0.024.
+- Server (2026-12-07): weights 4.97 -> 4.66 GB, K 85 -> 88 (with 0.14 GB less free at start than the K 85 boot). Decode bs 1 112-133 tok/s, bs 2 196-199 total at ctx 200-1000 (`runs/bench-hcmix8-k88.json`). `make check`: translate 1.120, tag2nl 1.679, route agreement 0.907 / 0.880; greedy decodes identical to the previous default (`runs/nvfp4-ple-dense-int8-hcmix8.jsonl`).
 
 ## Dense linears: int8 ConvRot (`int8ck_nvfp4`)
 
@@ -178,12 +189,12 @@ KL(base ‖ cfg) on the answer tokens, translate / tag2nl (top-1 agreement in br
 | proj_attn | | 0.028 / 0.021 | | | 0.081 / 0.077 | | 0.101 / 0.094 | 119 MiB, 1.9 K |
 | proj_shared_expert | 0.031 / 0.020 | 0.033 / 0.020 | | | 0.047 / 0.034 | | 0.054 / 0.037 | 52 MiB, 0.8 K |
 | proj_ple | | 0.033 / 0.021 | | | 0.041 / 0.023 | | 0.047 / 0.023 | 9 MiB |
-| layers_rest (bf16 today) | 0.036 / 0.020 | 0.040 / 0.024 | | | 0.096 / 0.057 | | 0.132 / 0.094 | int8: 0.32 GiB, ~5 K |
+| layers_rest (bf16 then; mix now int8) | 0.036 / 0.020 | 0.040 / 0.024 | | | 0.096 / 0.057 | | 0.132 / 0.094 | int8: 0.32 GiB, ~5 K |
 | router (bf16 today) | | | | | 0.078 / 0.039 | | 0.079 / 0.046 | 9 MiB |
 | lm_head (no propagation) | 0.0001 / 0.0003 | 0.0003 / 0.0007 | | | 0.006 / 0.018 | | 0.009 / 0.029 | 212 MiB, 3.4 K |
 
 - **Every 8-bit format sits on the floor**, on every part: int8ck, weight-only int8 and fp8 alike. The served int8 dense (`serving` = dense + lm_head int8ck: 0.042 / 0.024) is indistinguishable from bf16 rounding noise. That matches the server checks above.
-- **`layers_rest` is bf16 today and int8 costs nothing.** It holds the hyper-connection linears (`input_mix_weight_down/up`, `block_inject_weight`), `in_proj_a/b` and `shared_expert_gate`: 342M parameters, 0.64 GiB on the GPU. int8ck on all of it gives KL 0.040 / 0.024, which is the floor. That is about 0.32 GiB, ~5 more resident experts per layer, and the largest free saving left.
+- **`layers_rest` at int8 costs nothing** (its mix weights are int8 since, above). It holds the hyper-connection linears (`input_mix_weight_down/up`, `block_inject_weight`), `in_proj_a/b` and `shared_expert_gate`: 342M parameters, 0.64 GiB on the GPU. int8ck on all of it gives KL 0.040 / 0.024, which is the floor. That is about 0.32 GiB, ~5 more resident experts per layer, and the largest free saving left.
   - Serving it needs more than the regex: sglang fuses the hyper-connection mix into the `hc_mix` persistent kernel (README, pre-copy), which reads bf16 weights.
 - **4 bit**, ranked by KL over floor:
   - shared expert and PLE projections are near the floor, but together they save under 1 K;

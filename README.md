@@ -21,7 +21,7 @@ How each part is quantized, and what it costs in quality: [`quant.md`](quant.md)
 
 Default variant, `--mem 0.7`, 8K context, up to 4 requests. Measured with dense quantized at load, which loads the same int8 values as the stored folder:
 
-- **Resident experts**: K = 56 of 256 per layer (was 31 with bf16 dense). With the token embedding in pinned host memory and `lm_head` int8 (both the default since 2026-12-07): K = 85, decode 109-120 tok/s at batch 1 and 146-161 total at batch 2; answer NLL stays within the boot-to-boot spread (`quant.md`).
+- **Resident experts**: K = 56 of 256 per layer (was 31 with bf16 dense). With the token embedding in pinned host memory and `lm_head` int8 (both the default since 2026-12-07): K = 85, decode 109-120 tok/s at batch 1 and 146-161 total at batch 2; answer NLL stays within the boot-to-boot spread (`quant.md`). With the hyper-connection mix weights int8 too: K = 88, decode 112-133 tok/s at batch 1 and 196-199 total at batch 2.
 - **Decode**: 86-97 tok/s at batch 1; 107-144 tok/s total at batch 2; 95-119 at batch 4. Batch-1 expert hit rate is 0.89-0.92.
 - **Prefill**: about 3,600 tok/s for a 2K-token prompt (TTFT 0.57 s); 1.04 s for 4K tokens.
 - **MTP speculative decoding** (NEXTN, top-k 1, `PAGED=56 MEM=0.75`, `SGLANG_ENABLE_EMBED_REPLICATION=1` so the draft's lm_head copy is freed before KV sizing) does not pay off: each verify step routes 2-3 tokens, so distinct experts per layer go from 8 to 12-16 and the hit rate falls. Batch 1: 89-104 tok/s with 2 draft tokens (accept length 1.6-1.8), 69-76 with 3 (2.1-2.3), against 86-97 without; batch 2 is slower in both (`runs/bench-mtp{2,3}-k56.json`).
