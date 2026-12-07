@@ -34,6 +34,7 @@ Default variant, `--mem 0.7`, 8K context, up to 4 requests. Measured with dense 
   - The page-in copy runs at the link limit: 1.77 MB/expert in 71 µs, 25 GB/s, on PCIe 4.0 x16 (the 5600X caps the link at Gen4). Any grid from 32 to 2048 blocks, or the copy engine, gives the same.
   - Benches: `runs/bench-precopy-{on,off,off-r2,b8}-k63.json`.
 - **Quality**: on 20 samples the router agreement with the fp32 reference is 0.909 (translate) and 0.881 (tag2nl). NLL and top-1 match bf16 dense within run-to-run noise.
+- **Per-part quantization, offline** (`make sweep`, 3 min, no server): every 8-bit format on every dense part is at the noise floor of a 1-ulp weight jitter (KL vs bf16 0.02-0.04). 4-bit costs 2-3x that on GDN and attention and stays near it on the shared expert and PLE projections. The bf16 `layers_rest` (0.64 GiB) could go int8 for free (`quant.md`).
 
 ## Setup
 
@@ -56,6 +57,7 @@ make launch      # server on :30000 + chat UI on http://127.0.0.1:30080, waits u
 make status | logs | stop
 make check       # accuracy against the fp32 reference (tests/check_client.py)
 make bench       # decode tok/s per context length and batch size (bench_decode.py)
+make sweep SWEEP="--each int8ck,nvfp4"   # per-part quantization loss on the GPU, no server (scripts/quant_sweep.py)
 ```
 
 - `make launch MODEL=DIR` serves another variant.
@@ -74,9 +76,10 @@ Everything lives on `data/`. A variant folder is mostly symlinks to these parts:
 | `Qwen4-35B-A3B-PLE-fp8/` | n-gram table, fp8 | `scripts/make_ple.py` |
 | `Qwen4-35B-A3B-dense/` | all other tensors, bf16 | `scripts/make_dense.py` |
 | `Qwen4-35B-A3B-dense-int8/` | same, with the dense linears int8 and no `lm_head` | `scripts/make_dense_int8.py` |
+| `Qwen4-35B-A3B-parts/` | `bf16/`: the dense folder's tensors, one file per part (`proj_gdn`, `proj_attn`, `proj_shared_expert`, `proj_ple`, `lm_head`, `embed_tokens`, `vision`, `layers_rest`, `mtp`); private Hub repo `sorryhyun/Qwen4-35B-A3B-parts` | `scripts/make_parts.py` |
 | `qwen4-variants/nvfp4-ple-dense-int8/` | default variant | `scripts/make_variant.py OUT --nvfp4-experts --ple DIR --dense DIR --lm-head DIR` |
 | `Qwen4-35B-A3B-lm-head-int8/` | `lm_head` int8 + row scales | `scripts/make_lm_head_int8.py` |
-| `qwen4-variants/nvfp4-ple-dense/` | bf16 dense; int8 at load with `--quantization int8ck_nvfp4` | same |
+| `qwen4-variants/nvfp4-ple-dense/` | bf16 dense; int8 at load with `--quantization int8ck_nvfp4` | `scripts/make_variant.py` |
 
 The repacked expert cache, `~/.cache/sglang/paged_experts`, is a symlink to `Qwen4-35B-A3B-NVFP4-paged/`. Each variant gets its own 17 GiB entry there, written on that variant's first start.
 
@@ -88,8 +91,8 @@ The repacked expert cache, `~/.cache/sglang/paged_experts`, is a symlink to `Qwe
   - the `int8ck_nvfp4` quantization (`layers/quantization/int8ck.py`).
   - pre-copy off by default, with env knobs (`layers/moe/paged_experts/precopy.py`);
   - the token embedding in pinned host memory, and the int8 `lm_head` option (`models/qwen4_exp.py`, `int8ck.py`).
-- `scripts/`: weight builders.
-- `tests/`: unit tests that need no server (`test_int8ck.py`, `test_paged_stats.py`, `test_embed_lm_head.py`) and server checks (`check_client.py`, `check_forward.py`).
+- `scripts/`: weight builders, and `quant_sweep.py` (per-part quantization loss without the server; `quant.md`).
+- `tests/`: unit tests that need no server (`test_int8ck.py`, `test_paged_stats.py`, `test_embed_lm_head.py`, `test_quant_sweep.py`) and server checks (`check_client.py`, `check_forward.py`).
 - `serve.sh`, `Makefile`, `bench_decode.py`.
 - `ui.py` + `web/`: the chat UI.
 - `runs/`: logs, results, pid files.

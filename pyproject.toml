@@ -28,8 +28,11 @@ package = false
 default-groups = ["build"]
 # Build sglang against .venv's cu132 torch instead of downloading torch into a build env.
 no-build-isolation-package = ["sglang"]
-# sglang pins torchaudio==2.11.0, which has no cu132 build.
-override-dependencies = ["torchaudio==2.11.1"]
+# sglang pins torchaudio==2.11.0, which has no cu132 build; transformers 5.26 has Qwen4 (qwen4_moe)
+# for scripts/quant_sweep.py, sglang pins 5.19.0. It also needs kernels 0.19, which sglang uses only
+# to load FA3 (Hopper), tokenizers 0.23.3 and so huggingface-hub 2.x.
+override-dependencies = ["torchaudio==2.11.1", "transformers==5.26.0", "kernels>=0.19.1,<0.20",
+                         "tokenizers==0.23.3"]
 
 [tool.uv.sources]
 sglang = { path = "sglang-src/python", editable = true }

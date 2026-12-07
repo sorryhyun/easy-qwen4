@@ -2,6 +2,7 @@
 #   make launch            server (+ chat UI) and wait until healthy
 #   make launch ARGS="--kv-cache-dtype bfloat16"   extra launch_server args; MEM= CTX= PAGED= TEXT_ONLY=1 also apply
 #   make stop | status | logs | ui | bench | check
+#   make sweep SWEEP="--each int8ck,nvfp4"   per-part quantization loss, GPU, no server (stop the server first)
 SHELL := /bin/bash
 PY    := $(CURDIR)/.venv/bin/python
 MODEL ?= data/qwen4-variants/nvfp4-ple-dense-int8
@@ -10,7 +11,9 @@ UI_PORT ?= 30080
 ARGS  ?=
 RUNS  := $(CURDIR)/runs
 
-.PHONY: launch server ui wait stop stop-ui status logs bench check
+SWEEP ?= --each int8ck,nvfp4
+
+.PHONY: launch server ui wait stop stop-ui status logs bench check sweep
 
 launch: server ui wait
 
@@ -55,3 +58,6 @@ bench:
 
 check:
 	$(PY) tests/check_client.py $(RUNS)/check-$$(date +%m%d-%H%M).jsonl
+
+sweep:
+	$(PY) scripts/quant_sweep.py $(SWEEP) --out $(RUNS)/sweep-$$(date +%m%d-%H%M).json 2>&1 | grep -v "^\[transformers\]" | tee $(RUNS)/sweep-$$(date +%m%d-%H%M).log

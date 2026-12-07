@@ -138,3 +138,58 @@ At bf16 the dense targets are 2.69 GiB on the GPU. int8 halves that, and the fre
 
   The bf16 rows are K=33 from the earlier cu130 run; int8 is K=56. Full tables: `runs/bench-fp4kv-mem0.7-stats.json`, `runs/bench-int8ck-fp4kv-mem0.7.json`.
 - These server numbers come from at-load quantization of the bf16 variant. The stored folder loads the same int8 values, up to the 1-ulp scale differences above.
+
+## Per-part sweep without the server (`scripts/quant_sweep.py`)
+
+### Method
+
+- The text model runs layer-major on the GPU with transformers 5.26's Qwen4 modules, like upstream `analysis/route.py` on the CPU. Each decoder layer is read from disk once, and every sample of every config goes through it. Each config keeps its own residual stream and is scored against `base`.
+- `base` matches serving except for the dense weights, which stay bf16:
+  - experts are dequantized from the NVFP4 folder;
+  - the PLE table is cast to fp8;
+  - attention and KV are bf16 (no fp4 KV);
+  - GDN runs through transformers' PyTorch reference path.
+- Samples are the 20 text samples of `analysis/out/{translate,tag2nl}.npz` (13.9K tokens), teacher-forced.
+- Formats:
+  - `int8ck` runs the serving kernel (`comfy_kitchen.int8_linear`, W8A8).
+  - Every other format is weight-only quantize-dequantize: `int8`, `fp8` (per-row scale), `nvfp4`, `int{b}g{N}`; the `r` suffix applies the ConvRot rotation first.
+  - `jit` is not a quantization: it multiplies each weight by `1 + 2^-8 N(0,1)` (about 1 bf16 ulp), to measure the noise floor.
+- Metrics:
+  - KL(base ‖ cfg) and top-1 agreement with base's argmax, over the answer tokens;
+  - answer NLL change;
+  - router top-8 overlap with base;
+  - stream drift, ‖h − h_base‖ / ‖h_base‖;
+  - a per-module table of output rel err on base's own inputs (one layer, no propagation).
+- Cost: 175 s for 25 configs. Unit test: `tests/test_quant_sweep.py`.
+  - The test checks that the parts agree with `make_parts.part_of`, that `nvfp4` equals the stored NVFP4 experts, and that `int8ck` gives sglang's int8 and scales.
+
+### Results (2026-12-07, `runs/sweep-parts-1207.json`, `runs/sweep-floor-1207.json`)
+
+Base answer NLL: translate 1.123, tag2nl 1.672 (server, same weights with int8 dense and fp4 KV: 1.09-1.13 / 1.67).
+
+**The stream is chaotic, so the floor comes first.** A 1-ulp jitter on any one part already gives router overlap 0.92, final drift 0.22, KL 0.02-0.04 and translate NLL moves up to 0.18 per sample (0.02 mean). Router overlap and drift saturate at that level for every config, so they rank nothing. KL and top-1 agreement separate formats; NLL changes under about 0.02 are noise.
+
+KL(base ‖ cfg) on the answer tokens, translate / tag2nl (top-1 agreement in brackets for the dense rows):
+
+| part | jit (floor) | int8ck | int8 | fp8 | nvfp4 | nvfp4r | int4g128r | 4-bit saves vs int8 |
+|---|---|---|---|---|---|---|---|---|
+| dense (4 proj parts) | 0.037 / 0.022 (0.96 / 0.94) | 0.043 / 0.024 (0.95 / 0.94) | 0.044 / 0.028 | 0.048 / 0.031 | 0.130 / 0.122 (0.90 / 0.85) | 0.155 / 0.112 | 0.168 / 0.153 (0.90 / 0.83) | |
+| proj_gdn | 0.038 / 0.023 | 0.035 / 0.022 | | | 0.084 / 0.064 | | 0.116 / 0.077 | 420 MiB, 6.7 K |
+| proj_attn | | 0.028 / 0.021 | | | 0.081 / 0.077 | | 0.101 / 0.094 | 119 MiB, 1.9 K |
+| proj_shared_expert | 0.031 / 0.020 | 0.033 / 0.020 | | | 0.047 / 0.034 | | 0.054 / 0.037 | 52 MiB, 0.8 K |
+| proj_ple | | 0.033 / 0.021 | | | 0.041 / 0.023 | | 0.047 / 0.023 | 9 MiB |
+| layers_rest (bf16 today) | 0.036 / 0.020 | 0.040 / 0.024 | | | 0.096 / 0.057 | | 0.132 / 0.094 | int8: 0.32 GiB, ~5 K |
+| router (bf16 today) | | | | | 0.078 / 0.039 | | 0.079 / 0.046 | 9 MiB |
+| lm_head (no propagation) | 0.0001 / 0.0003 | 0.0003 / 0.0007 | | | 0.006 / 0.018 | | 0.009 / 0.029 | 212 MiB, 3.4 K |
+
+- **Every 8-bit format sits on the floor**, on every part: int8ck, weight-only int8 and fp8 alike. The served int8 dense (`serving` = dense + lm_head int8ck: 0.042 / 0.024) is indistinguishable from bf16 rounding noise. That matches the server checks above.
+- **`layers_rest` is bf16 today and int8 costs nothing.** It holds the hyper-connection linears (`input_mix_weight_down/up`, `block_inject_weight`), `in_proj_a/b` and `shared_expert_gate`: 342M parameters, 0.64 GiB on the GPU. int8ck on all of it gives KL 0.040 / 0.024, which is the floor. That is about 0.32 GiB, ~5 more resident experts per layer, and the largest free saving left.
+  - Serving it needs more than the regex: sglang fuses the hyper-connection mix into the `hc_mix` persistent kernel (README, pre-copy), which reads bf16 weights.
+- **4 bit**, ranked by KL over floor:
+  - shared expert and PLE projections are near the floor, but together they save under 1 K;
+  - GDN and attention cost 2-3x the floor (top-1 agreement 0.93 / 0.89 for GDN against 0.95 / 0.94 at the floor). GDN is the only 4-bit part with a large saving (6.7 K);
+  - all four parts at 4 bit: 3.5-7x the floor, tag2nl NLL +0.011 (nvfp4) and +0.056 (int4g128r);
+  - layers_rest and the router at 4 bit are clearly worse than their 8-bit forms.
+- **Rotation does not help nvfp4.** The 16-element block scale already absorbs outliers: `nvfp4r` has the same local error as `nvfp4`. For int4g128 the rotation helps a lot (local rel err 0.105 → 0.078 on GDN), but int4g128r still trails nvfp4.
+- **`lm_head` at 4 bit** costs no propagation, but tag2nl NLL rises 0.022 (nvfp4) against 0.0007 for int8: twice what all four dense parts at nvfp4 cost (+0.011), for 3.4 K.
+- Local output rel err (mean over layers; full table in the JSON): int8ck 0.009-0.011 on the proj parts, nvfp4 0.064-0.080, int4g128r 0.078-0.099. Attention has the worst single layer (nvfp4 0.32 max).

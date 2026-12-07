@@ -20,6 +20,11 @@ What exists and how to run it: `README.md`. Quantization and its measurements: `
 1. **More resident experts.** Each extra K costs about 66 MB. Try each of these and rerun `bench_decode.py`, checking that decode stays on CUDA graph (capture cap is K // 8):
    - `MEM=0.85`.
    - `--disable-prefill-cuda-graph`: the prefill graphs hold 1.38 GB, about +20 K. Measure what it costs in TTFT.
-2. **Boot-to-boot spread of `make check`.** The same weights give translate answer NLL 1.086 on one boot and 1.127 on another, while repeats on one boot agree to ±0.003 (`quant.md`, `lm_head`). Find what differs between boots (autotuned kernels, captured graph shapes) before reading a quality change smaller than that.
-3. **Real routing.** Measure hit rate from SGLang's own generations with `return_routed_experts`. This removes the teacher-forcing caveat in analysis.md.
-4. **Captions.** Run the caption samples from analysis.md.
+2. **Boot-to-boot spread of `make check`.** The same weights give translate answer NLL 1.086 on one boot and 1.127 on another, while repeats on one boot agree to ±0.003 (`quant.md`, `lm_head`).
+   - Likely explained: the offline sweep shows that a 1-ulp jitter of any one dense part moves translate NLL by 0.02 on average and up to 0.18 per sample, with router overlap 0.92 (`quant.md`, per-part sweep). A different autotuned kernel or graph shape between boots is that kind of change.
+   - Judge quality changes by KL against bf16 in `scripts/quant_sweep.py`, not by server NLL differences under about 0.04.
+3. **int8 `layers_rest`.** The hyper-connection linears, `in_proj_a/b` and `shared_expert_gate` are bf16 on the GPU (0.64 GiB). int8ck on them is at the sweep's noise floor and frees about 0.32 GiB, ~5 K.
+   - Needs the `hc_mix` persistent kernel, which fuses the hyper-connection mix, to take int8 weights, or a measurement of what unfusing costs.
+   - 4-bit GDN would free 6.7 K more but costs 2-3x the floor in KL (`quant.md`); decide after the int8 step.
+4. **Real routing.** Measure hit rate from SGLang's own generations with `return_routed_experts`. This removes the teacher-forcing caveat in analysis.md.
+5. **Captions.** Run the caption samples from analysis.md.
