@@ -3,6 +3,5 @@ __pycache__/
 # separate git repo (branch qwen4-local)
 sglang-src/
 .claude/settings.local.json
-runs/*.log
-runs/*.pid
-runs/paged-stats.json
+# logs, results, pid files: local only
+runs/
