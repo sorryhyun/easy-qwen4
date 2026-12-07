@@ -5,9 +5,15 @@ the last, so prefill/TTFT is reported separately. Batch > 1 sends that many conc
 with distinct prompts; tok/s is the aggregate.
 
   .venv/bin/python bench_decode.py [--ctx 200,1000,3600] [--bs 1,2,4] [--n 256] [--out runs/bench.json]
+      [--text 'sglang-src/docs/**/*.md*']
+
+The default prompts come from the reference samples (13.9K tokens). --text tokenizes the matching
+files instead (the server's model folder tokenizer; sglang-src's docs give 2.3M tokens), for
+contexts past that, with each batch's prompts spread over the pool so they do not overlap.
 """
 
 import argparse
+import glob
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -75,8 +81,21 @@ def stream_one(url, ids, n):
     return {"ttft": first - t0, "decode_s": last - first, "tokens": count}
 
 
-def run_case(url, pool, ctx, bs, n):
-    prompts = [pool[i * 997 % (len(pool) - ctx):][:ctx] for i in range(bs)]
+def text_pool(pattern, model_path):
+    from transformers import AutoTokenizer
+
+    files = sorted(glob.glob(pattern, recursive=True))
+    tok = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
+    return tok.encode("\n\n".join(open(f, errors="ignore").read() for f in files))
+
+
+def run_case(url, pool, ctx, bs, n, spread=False):
+    if ctx >= len(pool):
+        raise SystemExit(f"ctx {ctx} needs a pool longer than {len(pool)} tokens (--text)")
+    if spread:
+        prompts = [pool[i * (len(pool) - ctx) // bs:][:ctx] for i in range(bs)]
+    else:
+        prompts = [pool[i * 997 % (len(pool) - ctx):][:ctx] for i in range(bs)]
     s0 = read_stats(url)
     with ThreadPoolExecutor(bs) as ex:
         rs = list(ex.map(lambda p: stream_one(url, p, n), prompts))
@@ -96,12 +115,15 @@ def main():
     ap.add_argument("--n", type=int, default=256)
     ap.add_argument("--warmup", type=int, default=1)
     ap.add_argument("--out", type=Path, default=Path("runs/bench.json"))
+    ap.add_argument("--text", help="glob of text files to tokenize as the prompt pool")
     a = ap.parse_args()
 
     info = requests.get(f"{a.url}/get_server_info", timeout=30).json()
     print(f"server: {info.get('model_path')}, kv {info.get('kv_cache_dtype')}, "
           f"paged {info.get('enable_paged_experts')}, mem {info.get('mem_fraction_static')}", flush=True)
-    pool = token_pool()
+    pool = text_pool(a.text, info["model_path"]) if a.text else token_pool()
+    if a.text:
+        print(f"pool: {len(pool)} tokens from {a.text}", flush=True)
     for _ in range(a.warmup):
         run_case(a.url, pool, 200, 1, 32)
 
@@ -110,7 +132,7 @@ def main():
           f"{'dec hit':>8} {'miss/lyr/step':>13} {'distinct':>8} {'pre used/plan':>14}")
     for ctx in map(int, a.ctx.split(",")):
         for bs in map(int, a.bs.split(",")):
-            r = run_case(a.url, pool, ctx, bs, a.n)
+            r = run_case(a.url, pool, ctx, bs, a.n, spread=bool(a.text))
             rows.append(r)
             dv, pc = r["paged"].get("device", {}), r["paged"].get("precopy", {})
             ls = max(dv.get("layer_steps", 0), 1)
@@ -119,7 +141,7 @@ def main():
                   f"{dv.get('distinct', 0) / ls:8.2f} {pc.get('used', 0):>6}/{pc.get('planned', 0):<7}", flush=True)
     a.out.write_text(json.dumps({"server": {k: info.get(k) for k in (
         "model_path", "kv_cache_dtype", "mem_fraction_static", "enable_paged_experts",
-        "paged_experts_num_resident")}, "rows": rows}, indent=1))
+        "paged_experts_num_resident", "context_length")}, "text": a.text, "rows": rows}, indent=1))
 
 
 if __name__ == "__main__":

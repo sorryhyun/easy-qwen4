@@ -1,0 +1,205 @@
+{
+ "server": {
+  "model_path": "data/qwen4-variants/nvfp4-ple-dense-int8",
+  "kv_cache_dtype": "fp4_e4m3_block16",
+  "mem_fraction_static": 0.85,
+  "enable_paged_experts": true,
+  "paged_experts_num_resident": null,
+  "context_length": 131072
+ },
+ "text": "sglang-src/docs/**/*.md*",
+ "rows": [
+  {
+   "ctx": 1000,
+   "bs": 1,
+   "n": 256,
+   "ttft_s": 0.46918761800043285,
+   "per_req_tok_s": 122.17626942787855,
+   "aggregate_tok_s": 122.17626942787855,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 81600,
+     "misses": 4998,
+     "hit": 0.93875
+    },
+    "eager": {
+     "layer_steps": 118,
+     "distinct": 13619,
+     "misses": 5948,
+     "waves": 185,
+     "hit": 0.5632572141860637
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 1000,
+   "bs": 2,
+   "n": 256,
+   "ttft_s": 0.9570094890004839,
+   "per_req_tok_s": 69.87134202900987,
+   "aggregate_tok_s": 139.6402734253524,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 157709,
+     "misses": 21613,
+     "hit": 0.862956457779835
+    },
+    "eager": {
+     "layer_steps": 157,
+     "distinct": 22392,
+     "misses": 11196,
+     "waves": 302,
+     "hit": 0.5
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 8000,
+   "bs": 1,
+   "n": 256,
+   "ttft_s": 2.467829143992276,
+   "per_req_tok_s": 104.69956383757354,
+   "aggregate_tok_s": 104.69956383757354,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 81600,
+     "misses": 9455,
+     "hit": 0.8841299019607843
+    },
+    "eager": {
+     "layer_steps": 234,
+     "distinct": 40543,
+     "misses": 21888,
+     "waves": 538,
+     "hit": 0.4601287521890338
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 8000,
+   "bs": 2,
+   "n": 256,
+   "ttft_s": 4.132578832504805,
+   "per_req_tok_s": 53.44904265758775,
+   "aggregate_tok_s": 86.61651626191511,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 157769,
+     "misses": 26343,
+     "hit": 0.8330280346582661
+    },
+    "eager": {
+     "layer_steps": 396,
+     "distinct": 77288,
+     "misses": 43665,
+     "waves": 1012,
+     "hit": 0.43503519304419835
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 32000,
+   "bs": 1,
+   "n": 256,
+   "ttft_s": 10.474889774006442,
+   "per_req_tok_s": 95.09759870292145,
+   "aggregate_tok_s": 95.09759870292145,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 81600,
+     "misses": 12739,
+     "hit": 0.8438848039215686
+    },
+    "eager": {
+     "layer_steps": 716,
+     "distinct": 152198,
+     "misses": 88491,
+     "waves": 1961,
+     "hit": 0.4185797448061078
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 32000,
+   "bs": 2,
+   "n": 256,
+   "ttft_s": 15.812550820497563,
+   "per_req_tok_s": 42.46075461129398,
+   "aggregate_tok_s": 37.32125662782773,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 152775,
+     "misses": 24082,
+     "hit": 0.8423694976272296
+    },
+    "eager": {
+     "layer_steps": 1356,
+     "distinct": 293462,
+     "misses": 171509,
+     "waves": 3823,
+     "hit": 0.41556658102241517
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 128000,
+   "bs": 1,
+   "n": 256,
+   "ttft_s": 53.88739368200186,
+   "per_req_tok_s": 98.64668832699627,
+   "aggregate_tok_s": 98.64668832699627,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 81600,
+     "misses": 10802,
+     "hit": 0.8676225490196079
+    },
+    "eager": {
+     "layer_steps": 2597,
+     "distinct": 587212,
+     "misses": 347135,
+     "waves": 7514,
+     "hit": 0.408842121755005
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 128000,
+   "bs": 2,
+   "n": 256,
+   "ttft_s": 63.838525465500425,
+   "per_req_tok_s": 31.78021423101032,
+   "aggregate_tok_s": 11.26829337724109,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 158095,
+     "misses": 30583,
+     "hit": 0.8065530219172017
+    },
+    "eager": {
+     "layer_steps": 5077,
+     "distinct": 1150743,
+     "misses": 680984,
+     "waves": 14857,
+     "hit": 0.4082223398273984
+    },
+    "precopy": {}
+   }
+  }
+ ]
+}

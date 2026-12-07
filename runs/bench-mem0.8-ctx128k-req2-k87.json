@@ -1,0 +1,205 @@
+{
+ "server": {
+  "model_path": "data/qwen4-variants/nvfp4-ple-dense-int8",
+  "kv_cache_dtype": "fp4_e4m3_block16",
+  "mem_fraction_static": 0.8,
+  "enable_paged_experts": true,
+  "paged_experts_num_resident": null,
+  "context_length": 131072
+ },
+ "text": "sglang-src/docs/**/*.md*",
+ "rows": [
+  {
+   "ctx": 1000,
+   "bs": 1,
+   "n": 256,
+   "ttft_s": 0.46900992799783126,
+   "per_req_tok_s": 114.6391655479625,
+   "aggregate_tok_s": 114.6391655479625,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 81600,
+     "misses": 6851,
+     "hit": 0.9160416666666666
+    },
+    "eager": {
+     "layer_steps": 80,
+     "distinct": 10700,
+     "misses": 4985,
+     "waves": 160,
+     "hit": 0.5341121495327104
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 1000,
+   "bs": 2,
+   "n": 256,
+   "ttft_s": 1.0259323095015134,
+   "per_req_tok_s": 62.668103589302774,
+   "aggregate_tok_s": 125.24275345525606,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 157475,
+     "misses": 27448,
+     "hit": 0.8256993173519607
+    },
+    "eager": {
+     "layer_steps": 120,
+     "distinct": 19660,
+     "misses": 10640,
+     "waves": 283,
+     "hit": 0.4587995930824008
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 8000,
+   "bs": 1,
+   "n": 256,
+   "ttft_s": 2.65237201799755,
+   "per_req_tok_s": 91.7824435606153,
+   "aggregate_tok_s": 91.7824435606153,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 81600,
+     "misses": 14226,
+     "hit": 0.8256617647058824
+    },
+    "eager": {
+     "layer_steps": 200,
+     "distinct": 37886,
+     "misses": 22178,
+     "waves": 523,
+     "hit": 0.4146122578261099
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 8000,
+   "bs": 2,
+   "n": 256,
+   "ttft_s": 4.353077349500381,
+   "per_req_tok_s": 48.44469827378829,
+   "aggregate_tok_s": 78.29154978902093,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 157665,
+     "misses": 32033,
+     "hit": 0.7968287191196524
+    },
+    "eager": {
+     "layer_steps": 360,
+     "distinct": 74255,
+     "misses": 45475,
+     "waves": 1001,
+     "hit": 0.38758332772203896
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 32000,
+   "bs": 1,
+   "n": 256,
+   "ttft_s": 11.158976353995968,
+   "per_req_tok_s": 88.84180878470629,
+   "aggregate_tok_s": 88.84180878470629,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 81600,
+     "misses": 15348,
+     "hit": 0.8119117647058823
+    },
+    "eager": {
+     "layer_steps": 680,
+     "distinct": 149178,
+     "misses": 94008,
+     "waves": 1963,
+     "hit": 0.3698266500422315
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 32000,
+   "bs": 2,
+   "n": 256,
+   "ttft_s": 16.861337859998457,
+   "per_req_tok_s": 39.426609280355976,
+   "aggregate_tok_s": 34.947475408840454,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 153646,
+     "misses": 28368,
+     "hit": 0.8153677934993426
+    },
+    "eager": {
+     "layer_steps": 1320,
+     "distinct": 290587,
+     "misses": 184347,
+     "waves": 3864,
+     "hit": 0.3656047930568126
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 128000,
+   "bs": 1,
+   "n": 256,
+   "ttft_s": 45.40791062300559,
+   "per_req_tok_s": 92.76404432739612,
+   "aggregate_tok_s": 92.76404432739612,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 81600,
+     "misses": 13075,
+     "hit": 0.8397671568627451
+    },
+    "eager": {
+     "layer_steps": 2560,
+     "distinct": 584181,
+     "misses": 374011,
+     "waves": 7593,
+     "hit": 0.35976863335164955
+    },
+    "precopy": {}
+   }
+  },
+  {
+   "ctx": 128000,
+   "bs": 2,
+   "n": 256,
+   "ttft_s": 67.89004307900177,
+   "per_req_tok_s": 29.12006377082312,
+   "aggregate_tok_s": 10.56543097341336,
+   "paged": {
+    "device": {
+     "layer_steps": 10200,
+     "distinct": 158335,
+     "misses": 36387,
+     "hit": 0.7701897874759214
+    },
+    "eager": {
+     "layer_steps": 5040,
+     "distinct": 1147581,
+     "misses": 735166,
+     "waves": 15011,
+     "hit": 0.35937768227253675
+    },
+    "precopy": {}
+   }
+  }
+ ]
+}
