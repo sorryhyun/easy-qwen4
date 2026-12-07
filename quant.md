@@ -6,9 +6,9 @@ The 16 GB card holds only part of the model, so each part gets the format that f
 |---|---|---|---|---|
 | routed experts (256 per layer, 40 layers + MTP) | NVFP4, weight-only (W4A16) | host, pinned; K per layer cached on GPU | 17.3 GiB | upstream `analysis/quant_nvfp4.py` |
 | PLE n-gram table | fp8 e4m3, plain cast | host, pinned | 19.1 GiB | `scripts/make_ple.py` |
-| dense linears (GDN, attention, indexer, shared expert, PLE projections) | int8 W8A8, ConvRot | GPU | 4.86 GiB folder | `scripts/make_dense_int8.py` |
+| dense linears (GDN, attention, indexer, shared expert, PLE projections) | int8 W8A8, ConvRot | GPU | 3.91 GiB folder (with the small bf16 tensors) | `scripts/make_dense_int8.py` |
 | token embedding | bf16, unchanged | host, pinned | 0.95 GiB | `scripts/make_dense.py` |
-| `lm_head` | bf16; int8 W8A8 ConvRot in the `-lmh8` variant | GPU | 0.95 / 0.47 GiB | `scripts/make_dense.py` / `scripts/make_lm_head_int8.py` |
+| `lm_head` | int8 W8A8, ConvRot | GPU | 0.47 GiB | `scripts/make_lm_head_int8.py` |
 | everything else (router, norms, small linears, vision tower, MTP) | bf16, unchanged | GPU | | `scripts/make_dense.py` |
 | KV cache | `fp4_e4m3_block16` | GPU | | SGLang's Qwen4 default on Blackwell |
 
@@ -41,13 +41,15 @@ A variant folder (`scripts/make_variant.py`) links these sources together. The d
 - On by default; `SGLANG_QWEN4_EMBED_OFFLOAD=0` keeps it on the GPU, and speculative decoding keeps it there too (the MTP draft shares the target's embedding as a device tensor).
 - Built on the meta device, so the bf16 table is never allocated on the GPU (+2 MiB measured).
 
-## `lm_head`: int8 ConvRot (variant `nvfp4-ple-dense-int8-lmh8`)
+## `lm_head`: int8 ConvRot
 
-- Same format and kernel as the dense linears below, one fp32 scale per vocabulary row. `scripts/make_lm_head_int8.py` writes it to its own folder (`Qwen4-35B-A3B-lm-head-int8`, 0.47 GiB); `make_variant.py --lm-head DIR` maps `lm_head` there and sets `int8ck_lm_head: true`. The dense shard linked beside it still holds the bf16 head, which `qwen4_exp.load_weights` skips when the head is int8.
+- Same format and kernel as the dense linears below, one fp32 scale per vocabulary row. `scripts/make_lm_head_int8.py` writes it to its own folder (`Qwen4-35B-A3B-lm-head-int8`, 0.47 GiB); `make_variant.py --lm-head DIR` maps `lm_head` there and sets `int8ck_lm_head: true`. `make_dense_int8.py` leaves `lm_head` out of the dense folder, so no variant links a second copy of the head.
 - The MTP draft shares the target's head, so `int8ck_lm_head` refuses speculative decoding.
 - Unit (`tests/test_embed_lm_head.py`): logits vs the bf16 head, rel err 0.012 / top-1 0.969 on gaussian hidden states, 0.0026 / 1.000 on peaked ones.
 - Server, with the embedding on the host too (2026-12-07): K 63 → 85. Decode bs 1 109-120 tok/s, bs 2 146-161 total (`runs/bench-lmh8-embhost-k85.json`). The int8 head takes about 0.6 ms/token off the 1.2 ms bf16 GEMV.
-- Quality (`make check`, two runs, against the bf16-head run `runs/nvfp4-ple-dense-int8ck-fp4kv.jsonl`): translate answer NLL +0.025 (ppl about +2.5%), tag2nl +0.004, top-1 and router agreement unchanged. Run to run the means move ±0.003, so the translate cost is real. All the int8 dense linears together cost −0.008 / +0.001. Runs: `runs/nvfp4-ple-dense-int8-lmh8-fp4kv{,-r2}.jsonl`.
+- Quality (`make check`, answer NLL against the bf16-head run `runs/nvfp4-ple-dense-int8ck-fp4kv.jsonl`, 1.102 translate / 1.669 tag2nl): translate 1.127 and 1.125 (two runs on one boot), 1.086 (another boot); tag2nl 1.671, 1.674, 1.677. Top-1 and router agreement unchanged.
+  - Repeats on one boot move the mean ±0.003, but translate moves about 0.04 between boots of the same weights, so the int8 head's cost is inside that spread. Runs: `runs/nvfp4-ple-dense-int8-lmh8-fp4kv{,-r2}.jsonl`, `runs/nvfp4-ple-dense-int8-default-1207.jsonl`.
+- The default variant `nvfp4-ple-dense-int8` carries it since 2026-12-07; the dense-int8 folder has no `lm_head` of its own.
 
 ## Dense linears: int8 ConvRot (`int8ck_nvfp4`)
 

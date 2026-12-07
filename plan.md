@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B on SGLang: open problems and next steps (2026-12-06)
+# Qwen4-35B-A3B on SGLang: open problems and next steps (2026-12-07)
 
 What exists and how to run it: `README.md`. Quantization and its measurements: `quant.md`. Upstream notes: `data/Qwen4-35B-A3B/{analysis,sglang}.md`.
 
@@ -17,14 +17,9 @@ What exists and how to run it: `README.md`. Quantization and its measurements: `
 
 ## Next
 
-1. **First start of the stored-int8 variant** (`nvfp4-ple-dense-int8`, now the default `MODEL`).
-   - It writes its own 17 GiB expert cache once.
-   - Check that it loads with no `--quantization` flag, K = 56, and `make check` / `make bench` match the at-load int8 numbers in `quant.md`.
-   - If the bf16 variant is no longer needed, delete its cache entry (`~/.cache/sglang/paged_experts/nvfp4-ple-dense-97d5b2f4-*`, 17 GiB).
-2. **More resident experts.** Each extra K costs about 66 MB. Try each of these and rerun `bench_decode.py`, checking that decode stays on CUDA graph (capture cap is K // 8):
+1. **More resident experts.** Each extra K costs about 66 MB. Try each of these and rerun `bench_decode.py`, checking that decode stays on CUDA graph (capture cap is K // 8):
    - `MEM=0.85`.
    - `--disable-prefill-cuda-graph`: the prefill graphs hold 1.38 GB, about +20 K. Measure what it costs in TTFT.
-3. **Default `MODEL` with the int8 `lm_head`?** Variant `nvfp4-ple-dense-int8-lmh8`: K 63 → 85 with the host embedding, about 0.6 ms/token faster, translate answer NLL +0.025 (`quant.md`). Not the default yet.
-   - Most of that error may come from quantizing the final hidden state per token (W8A8). A W8A16 head (int8 weights, bf16 activations) would keep the VRAM and might keep the NLL.
-4. **Real routing.** Measure hit rate from SGLang's own generations with `return_routed_experts`. This removes the teacher-forcing caveat in analysis.md.
-5. **Captions.** Run the caption samples from analysis.md.
+2. **Boot-to-boot spread of `make check`.** The same weights give translate answer NLL 1.086 on one boot and 1.127 on another, while repeats on one boot agree to ±0.003 (`quant.md`, `lm_head`). Find what differs between boots (autotuned kernels, captured graph shapes) before reading a quality change smaller than that.
+3. **Real routing.** Measure hit rate from SGLang's own generations with `return_routed_experts`. This removes the teacher-forcing caveat in analysis.md.
+4. **Captions.** Run the caption samples from analysis.md.

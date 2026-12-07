@@ -4,8 +4,10 @@ Each target `X.weight` [N, K] bf16 becomes `X.weight` int8 (rotated per 256 colu
 `X.weight_scale` fp32 [N, 1], with sglang's own quantize_convrot_int8. Loading it matches quantizing
 the bf16 folder at load up to fp32 rounding: the loader merges q/k/v etc., and the rotation matmul
 rounds by shape (~1 ulp on a few scales). Targets are chosen by sglang's is_int8_target on the module
-name the loader maps each tensor to; every other tensor is copied unchanged. The index metadata
-carries "int8ck", which make_variant.py --dense reads to declare the checkpoint serialized.
+name the loader maps each tensor to; every other tensor is copied unchanged, except `lm_head.weight`,
+which is left out: it is stored int8 on its own by make_lm_head_int8.py (make_variant.py --lm-head).
+The index metadata carries "int8ck", which make_variant.py --dense reads to declare the checkpoint
+serialized.
 
   .venv/bin/python scripts/make_dense_int8.py [--src DIR] [--out DIR]
 """
@@ -25,6 +27,7 @@ from sglang.srt.layers.quantization.int8ck import CONVROT_GROUP, is_int8_target,
 SRC = Path("data/Qwen4-35B-A3B-dense")
 OUT = Path("data/Qwen4-35B-A3B-dense-int8")
 INDEX = "model.safetensors.index.json"
+LEFT_OUT = ("lm_head.weight",)
 FILE_BYTES = 4 << 30
 FORMAT = f"convrot{CONVROT_GROUP}-int8-rowscale"
 # Checkpoint module -> the merged SGLang module it loads into (qwen4_exp.load_weights' stacked mapping).
@@ -53,7 +56,9 @@ def main():
     ap.add_argument("--out", type=Path, default=OUT)
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    wm = json.loads((a.src / INDEX).read_text())["weight_map"]
+    wm = {n: f for n, f in json.loads((a.src / INDEX).read_text())["weight_map"].items() if n not in LEFT_OUT}
+    for old in a.out.glob("dense-int8-*.safetensors"):  # a rerun may pack into fewer files
+        old.unlink()
     by_file = defaultdict(list)
     for n, f in wm.items():
         by_file[f].append(n)

@@ -7,7 +7,8 @@
   --dense DIR       every other non-expert tensor from DIR (scripts/make_dense.py output); a
                     make_dense_int8.py folder (index metadata "int8ck") makes the variant
                     `int8ck_nvfp4` serialized, which SGLang selects without --quantization
-  --lm-head DIR     lm_head from DIR (make_lm_head_int8.py output, int8); needs an int8ck --dense
+  --lm-head DIR     lm_head from DIR (make_lm_head_int8.py output, int8). An int8ck --dense holds no
+                    lm_head: without this flag the bf16 head comes from the source shard
   A source shard is linked only if it still holds a tensor nothing else provides (routed experts
   count as provided with --nvfp4-experts); the index is merged.
 
