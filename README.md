@@ -21,7 +21,7 @@ How each part is quantized, and what it costs in quality: [`quant.md`](quant.md)
 
 Default variant, `--mem 0.7`, 8K context, up to 4 requests. Measured with dense quantized at load, which loads the same int8 values as the stored folder:
 
-- **Resident experts**: K = 56 of 256 per layer (was 31 with bf16 dense).
+- **Resident experts**: K = 56 of 256 per layer (was 31 with bf16 dense). With the token embedding in pinned host memory (now the default) and the int8 `lm_head` variant `nvfp4-ple-dense-int8-lmh8`: K = 85, decode 109-120 tok/s at batch 1 and 146-161 total at batch 2; the int8 head costs +0.025 answer NLL on translate (`quant.md`).
 - **Decode**: 86-97 tok/s at batch 1; 107-144 tok/s total at batch 2; 95-119 at batch 4. Batch-1 expert hit rate is 0.89-0.92.
 - **Prefill**: about 3,600 tok/s for a 2K-token prompt (TTFT 0.57 s); 1.04 s for 4K tokens.
 - **MTP speculative decoding** (NEXTN, top-k 1, `PAGED=56 MEM=0.75`, `SGLANG_ENABLE_EMBED_REPLICATION=1` so the draft's lm_head copy is freed before KV sizing) does not pay off: each verify step routes 2-3 tokens, so distinct experts per layer go from 8 to 12-16 and the hit rate falls. Batch 1: 89-104 tok/s with 2 draft tokens (accept length 1.6-1.8), 69-76 with 3 (2.1-2.3), against 86-97 without; batch 2 is slower in both (`runs/bench-mtp{2,3}-k56.json`).
@@ -72,6 +72,8 @@ Everything lives on `data/`. A variant folder is mostly symlinks to these parts:
 | `Qwen4-35B-A3B-dense/` | all other tensors, bf16 | `scripts/make_dense.py` |
 | `Qwen4-35B-A3B-dense-int8/` | same, with the dense linears int8 | `scripts/make_dense_int8.py` |
 | `qwen4-variants/nvfp4-ple-dense-int8/` | default variant | `scripts/make_variant.py OUT --nvfp4-experts --ple DIR --dense DIR` |
+| `Qwen4-35B-A3B-lm-head-int8/` | `lm_head` int8 + row scales | `scripts/make_lm_head_int8.py` |
+| `qwen4-variants/nvfp4-ple-dense-int8-lmh8/` | default variant + int8 `lm_head` | `make_variant.py OUT --nvfp4-experts --ple DIR --dense DIR --lm-head DIR` |
 | `qwen4-variants/nvfp4-ple-dense/` | bf16 dense; int8 at load with `--quantization int8ck_nvfp4` | same |
 
 The repacked expert cache, `~/.cache/sglang/paged_experts`, is a symlink to `Qwen4-35B-A3B-NVFP4-paged/`. Each variant gets its own 17 GiB entry there, written on that variant's first start.
@@ -82,9 +84,10 @@ The repacked expert cache, `~/.cache/sglang/paged_experts`, is a symlink to `Qwe
   - expert loading from a second folder (`models/qwen4_exp.py`);
   - paged-expert hit/miss counters (`layers/moe/paged_experts/`);
   - the `int8ck_nvfp4` quantization (`layers/quantization/int8ck.py`).
-  - pre-copy off by default, with env knobs (`layers/moe/paged_experts/precopy.py`).
+  - pre-copy off by default, with env knobs (`layers/moe/paged_experts/precopy.py`);
+  - the token embedding in pinned host memory, and the int8 `lm_head` option (`models/qwen4_exp.py`, `int8ck.py`).
 - `scripts/`: weight builders.
-- `tests/`: unit tests that need no server (`test_int8ck.py`, `test_paged_stats.py`) and server checks (`check_client.py`, `check_forward.py`).
+- `tests/`: unit tests that need no server (`test_int8ck.py`, `test_paged_stats.py`, `test_embed_lm_head.py`) and server checks (`check_client.py`, `check_forward.py`).
 - `serve.sh`, `Makefile`, `bench_decode.py`.
 - `ui.py` + `web/`: the chat UI.
 - `runs/`: logs, results, pid files.

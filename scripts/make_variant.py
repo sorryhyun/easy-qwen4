@@ -7,10 +7,11 @@
   --dense DIR       every other non-expert tensor from DIR (scripts/make_dense.py output); a
                     make_dense_int8.py folder (index metadata "int8ck") makes the variant
                     `int8ck_nvfp4` serialized, which SGLang selects without --quantization
+  --lm-head DIR     lm_head from DIR (make_lm_head_int8.py output, int8); needs an int8ck --dense
   A source shard is linked only if it still holds a tensor nothing else provides (routed experts
   count as provided with --nvfp4-experts); the index is merged.
 
-  .venv/bin/python scripts/make_variant.py OUT [--layers 4] [--nvfp4-experts] [--ple-fp8 | --ple DIR] [--dense DIR]
+  .venv/bin/python scripts/make_variant.py OUT [--layers 4] [--nvfp4-experts] [--ple-fp8 | --ple DIR] [--dense DIR] [--lm-head DIR]
 """
 
 import argparse
@@ -66,6 +67,7 @@ def main():
     ap.add_argument("--ple-fp8", action="store_true")
     ap.add_argument("--ple", type=Path)
     ap.add_argument("--dense", type=Path)
+    ap.add_argument("--lm-head", type=Path)
     args = ap.parse_args()
     if args.ple:
         args.ple_fp8 = True
@@ -75,7 +77,8 @@ def main():
     for p in out.iterdir():
         if p.is_symlink() or p.name == INDEX:
             p.unlink()
-    extra_dirs = [d for d in (args.ple, args.dense) if d]
+    # Later folders win: --lm-head maps lm_head over --dense's.
+    extra_dirs = [d for d in (args.ple, args.dense, args.lm_head) if d]
     if extra_dirs or args.nvfp4_experts:
         kept, n_extra = link_weights(out, extra_dirs, drop_experts=args.nvfp4_experts)
         print(f"weights: {n_extra} files from {[str(d) for d in extra_dirs]} + source shards {kept}")
@@ -92,6 +95,8 @@ def main():
     if args.ple_fp8:
         tc["ple_embedding_dtype"] = "float8_e4m3fn"
     int8ck = args.dense and json.loads((args.dense / INDEX).read_text())["metadata"].get("int8ck")
+    if args.lm_head and not int8ck:
+        raise SystemExit("--lm-head needs an int8ck --dense folder (make_dense_int8.py)")
     if int8ck and not args.nvfp4_experts:
         raise SystemExit(f"{args.dense} is int8ck ({int8ck}): it needs --nvfp4-experts")
     if args.nvfp4_experts:
@@ -104,9 +109,11 @@ def main():
         }
         if int8ck:
             cfg["quantization_config"]["int8ck_serialized"] = True
+        if args.lm_head:
+            cfg["quantization_config"]["int8ck_lm_head"] = True
     (out / "config.json").write_text(json.dumps(cfg, indent=2))
     print(f"{out}: layers={tc['num_hidden_layers']} nvfp4={args.nvfp4_experts} ple_fp8={args.ple_fp8} "
-          f"ple={args.ple} dense={args.dense} int8ck={int8ck or None}")
+          f"ple={args.ple} dense={args.dense} int8ck={int8ck or None} lm_head={args.lm_head}")
 
 
 if __name__ == "__main__":

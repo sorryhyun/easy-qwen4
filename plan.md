@@ -24,12 +24,7 @@ What exists and how to run it: `README.md`. Quantization and its measurements: `
 2. **More resident experts.** Each extra K costs about 66 MB. Try each of these and rerun `bench_decode.py`, checking that decode stays on CUDA graph (capture cap is K // 8):
    - `MEM=0.85`.
    - `--disable-prefill-cuda-graph`: the prefill graphs hold 1.38 GB, about +20 K. Measure what it costs in TTFT.
-3. **`lm_head` int8.** 0.95 GiB at bf16. Same ConvRot path; needs its own quality check, since logits error lands directly on NLL / top-1.
+3. **Default `MODEL` with the int8 `lm_head`?** Variant `nvfp4-ple-dense-int8-lmh8`: K 63 → 85 with the host embedding, about 0.6 ms/token faster, translate answer NLL +0.025 (`quant.md`). Not the default yet.
+   - Most of that error may come from quantizing the final hidden state per token (W8A8). A W8A16 head (int8 weights, bf16 activations) would keep the VRAM and might keep the NLL.
 4. **Real routing.** Measure hit rate from SGLang's own generations with `return_routed_experts`. This removes the teacher-forcing caveat in analysis.md.
 5. **Captions.** Run the caption samples from analysis.md.
-6. **Commit.** `sglang-src` has uncommitted changes on `qwen4-local`:
-   - `models/qwen4_exp.py`
-   - `layers/moe/paged_experts/{executor,residency,stats}.py`
-   - `layers/quantization/{int8ck,__init__,base_config}.py`
-   - `arg_groups/choices.py`
-   - `configs/model_config.py`
