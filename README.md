@@ -25,6 +25,11 @@ Default variant, `--mem 0.7`, 8K context, up to 4 requests. Measured with dense 
 - **Decode**: 86-97 tok/s at batch 1; 107-144 tok/s total at batch 2; 95-119 at batch 4. Batch-1 expert hit rate is 0.89-0.92.
 - **Prefill**: about 3,600 tok/s for a 2K-token prompt (TTFT 0.57 s); 1.04 s for 4K tokens.
 - **MTP speculative decoding** (NEXTN, top-k 1, `PAGED=56 MEM=0.75`, `SGLANG_ENABLE_EMBED_REPLICATION=1` so the draft's lm_head copy is freed before KV sizing) does not pay off: each verify step routes 2-3 tokens, so distinct experts per layer go from 8 to 12-16 and the hit rate falls. Batch 1: 89-104 tok/s with 2 draft tokens (accept length 1.6-1.8), 69-76 with 3 (2.1-2.3), against 86-97 without; batch 2 is slower in both (`runs/bench-mtp{2,3}-k56.json`).
+- **Pre-copy of predicted experts is off** (`SGLANG_PAGED_EXPERTS_PRECOPY=1` turns it on). Measured 2026-12-07 at K = 63:
+  - Its side-stream gather slows the `hc_mix` persistent kernel (grid barrier, one CTA per SM) from 15 to 85 µs and int8 GEMV 1.6x. Its predictions are 43% right, and the demand hit rate does not rise.
+  - At equal misses it costs 2.0-2.3 ms/token at bs 1 (0.5-0.9 ms/step at bs 2). Off, bs 1 is ms/token ≈ 7.4 + 2.9 × misses/layer/step: one miss is 73 µs, all of it exposed.
+  - The page-in copy runs at the link limit: 1.77 MB/expert in 71 µs, 25 GB/s, on PCIe 4.0 x16 (the 5600X caps the link at Gen4). Any grid from 32 to 2048 blocks, or the copy engine, gives the same.
+  - Benches: `runs/bench-precopy-{on,off,off-r2,b8}-k63.json`.
 - **Quality**: on 20 samples the router agreement with the fp32 reference is 0.909 (translate) and 0.881 (tag2nl). NLL and top-1 match bf16 dense within run-to-run noise.
 
 ## Setup
@@ -77,6 +82,7 @@ The repacked expert cache, `~/.cache/sglang/paged_experts`, is a symlink to `Qwe
   - expert loading from a second folder (`models/qwen4_exp.py`);
   - paged-expert hit/miss counters (`layers/moe/paged_experts/`);
   - the `int8ck_nvfp4` quantization (`layers/quantization/int8ck.py`).
+  - pre-copy off by default, with env knobs (`layers/moe/paged_experts/precopy.py`).
 - `scripts/`: weight builders.
 - `tests/`: unit tests that need no server (`test_int8ck.py`, `test_paged_stats.py`) and server checks (`check_client.py`, `check_forward.py`).
 - `serve.sh`, `Makefile`, `bench_decode.py`.
