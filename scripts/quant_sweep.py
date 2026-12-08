@@ -20,6 +20,16 @@ Config: `--cfg NAME=RULE[+RULE...]`, RULE = `PART[@LAYERS]:FMT`.
        int{2..8}g{N} (symmetric, per N-column group), each with an `r` suffix for the same
        ConvRot rotation as int8ck applied before quantizing (nvfp4r, int4g128r);
        jit (not a quantization: w * (1 + 2^-8 N(0,1)), about 1 bf16 ulp) for the noise floor.
+       nvfp4s: nvfp4 with a per-block scale search (the e4m3 block scale of amax/6 times each of
+       NVFP4_SEARCH, the one with the least squared error; same format, data-free).
+       nvfp4a~SRC (experts only): nvfp4s with the block error weighted per input channel by
+       E[r^2 x^2] of that expert's routed inputs on the base (bf16) stream, r the routing weight
+       (gate_up: the layer's hidden state; down: act(gate) * up). SRC: a task of the samples
+       (translate, tag2nl: in-sample for that task, held out for the other), `calib` (--calib-npz /
+       --calib-text, never scored) or `all` (every sample and calib). An expert with n routed tokens
+       mixes its own statistic with the layer's all-expert mean as n / (n + CALIB_PRIOR).
+  PART `experts`: the routed experts ([E, out, in], one nvfp4 global scale per expert, as
+       analysis/quant_nvfp4.py); needs `--experts bf16`, and only `experts` rules apply to them.
 `--each FMT[,FMT]` adds one config per part (and `dense`) for each format.
 
 Output (--out JSON, also printed):
@@ -51,7 +61,9 @@ import torch.nn.functional as F
 from safetensors import safe_open
 from torch import nn
 
-MODEL = Path("data/Qwen4-35B-A3B")
+MODEL = Path("data/Qwen4-35B-A3B")  # config, samples; bf16 experts (only its expert shards are kept)
+DENSE = Path("data/Qwen4-35B-A3B-dense")  # every tensor but the experts and n-gram table, bf16
+PLE_FP8 = Path("data/Qwen4-35B-A3B-PLE-fp8")  # n-gram table, fp8 e4m3 (make_ple.py)
 EXPERTS = Path("data/Qwen4-35B-A3B-NVFP4-experts")
 EXPERTS_INDEX = "experts.safetensors.index.json"
 REF = MODEL / "analysis/out"
@@ -105,11 +117,16 @@ def sweep_part(name: str) -> str:
 # ---------------------------------------------------------------- formats
 
 E2M1 = torch.tensor([0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0])
-FMT_RE = re.compile(r"^(?:bf16|jit|int8ck|int8|fp8|nvfp4|int[2-8]g\d+)r?$")
+FMT_RE = re.compile(r"^(?:bf16|jit|int8ck|int8|fp8|nvfp4s?|int[2-8]g\d+)r?$")
+NVFP4_SEARCH = (1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 1.05, 1.1)  # nvfp4s block-scale factors
+ACT_FMT_RE = re.compile(r"^nvfp4a~(\w+)$")
+CALIB_PRIOR = 32  # routed tokens at which an expert's own channel statistic gets half the weight
 JIT = 2.0 ** -8  # `jit`: w * (1 + JIT * N(0, 1)), about 1 bf16 ulp: the noise floor of every metric
 
 
 def check_fmt(fmt: str) -> str:
+    if ACT_FMT_RE.match(fmt):
+        return fmt
     if not FMT_RE.match(fmt) or fmt in ("bf16r", "int8ckr", "jitr"):
         raise SystemExit(f"unknown format {fmt!r}")
     return fmt
@@ -144,30 +161,52 @@ def _fq_fp8_row(x: torch.Tensor) -> torch.Tensor:
     return (x / s).to(torch.float8_e4m3fn).float() * s
 
 
-def _fq_nvfp4(x: torch.Tensor, amax: torch.Tensor | None = None) -> torch.Tensor:
+def _fq_nvfp4(x: torch.Tensor, amax: torch.Tensor | None = None, search: bool = False,
+              col_w: torch.Tensor | None = None) -> torch.Tensor:
     """analysis/quant_nvfp4.py on one [N, K] tensor (global scale amax / (6 * 448)); `amax` of the
-    whole tensor when x is a row chunk of it."""
+    whole tensor when x is a row chunk of it. `search`: per block, the e4m3 scale of
+    amax_block / 6 * f over f in NVFP4_SEARCH with the least squared error (f = 1 is plain RTN);
+    `col_w` [K] weights each input column's squared error."""
     n, k = x.shape
     s2 = (x.abs().amax() if amax is None else amax).clamp_min(1e-12) / (6.0 * 448.0)
     xb = x.view(n, k // 16, 16)
-    bs = (xb.abs().amax(-1) / (6.0 * s2)).clamp_max(448.0).to(torch.float8_e4m3fn).float() * s2
-    q = torch.where(bs[..., None] > 0, xb / bs[..., None].clamp_min(1e-30), torch.zeros((), device=x.device))
+    raw = xb.abs().amax(-1) / (6.0 * s2)
     grid = E2M1.to(x.device)
-    idx = torch.bucketize(q.abs(), (grid[1:] + grid[:-1]) / 2)
-    return (grid[idx] * q.sign() * bs[..., None]).view(n, k)
+    mids = (grid[1:] + grid[:-1]) / 2
+    best, best_err = None, None
+    cw = None if col_w is None else col_w.float().view(1, k // 16, 16)
+    for f in (NVFP4_SEARCH if search else (1.0,)):
+        bs = (raw * f).clamp_max(448.0).to(torch.float8_e4m3fn).float() * s2
+        q = torch.where(bs[..., None] > 0, xb / bs[..., None].clamp_min(1e-30), torch.zeros((), device=x.device))
+        y = grid[torch.bucketize(q.abs(), mids)] * q.sign() * bs[..., None]
+        if best is None:
+            best = y
+            if search:
+                best_err = (y - xb).pow(2).sum(-1) if cw is None else ((y - xb).pow(2) * cw).sum(-1)
+            continue
+        err = (y - xb).pow(2).sum(-1) if cw is None else ((y - xb).pow(2) * cw).sum(-1)
+        m = err < best_err
+        best_err = torch.where(m, err, best_err)
+        best = torch.where(m[..., None], y, best)
+    return best.view(n, k)
 
 
 CHUNK_ROWS = 16384  # rows per fp32 temporary: lm_head [248320, 2048] is 2 GB in fp32 at once
 
 
-def fake_quant(w: torch.Tensor, fmt: str, rot=None) -> torch.Tensor:
-    """Weight-only quantize-dequantize, CHUNK_ROWS rows at a time; returns w's dtype."""
+def fake_quant(w: torch.Tensor, fmt: str, rot=None, col_w: torch.Tensor | None = None) -> torch.Tensor:
+    """Weight-only quantize-dequantize, CHUNK_ROWS rows at a time; returns w's dtype. `col_w`
+    (nvfp4a only): per input column weights of the block-scale search."""
+    if ACT_FMT_RE.match(fmt):
+        if col_w is None:
+            raise ValueError(f"{fmt}: needs channel weights")
+        fmt = "nvfp4a"
     rotated = fmt.endswith("r")
     base = fmt[:-1] if rotated else fmt
     n, k = w.shape
     if rotated and k % CONVROT_GROUP:
         raise ValueError(f"{fmt}: K={k} is not a multiple of {CONVROT_GROUP}")
-    if base == "nvfp4" and k % 16:
+    if base.startswith("nvfp4") and k % 16:
         raise ValueError(f"nvfp4: K={k} is not a multiple of 16")
 
     def prep(rows):
@@ -177,7 +216,7 @@ def fake_quant(w: torch.Tensor, fmt: str, rot=None) -> torch.Tensor:
         return x
 
     amax = None
-    if base == "nvfp4":  # per-tensor global scale: amax over every chunk first
+    if base.startswith("nvfp4"):  # per-tensor global scale: amax over every chunk first
         amax = torch.stack([prep(w[i:i + CHUNK_ROWS]).abs().amax() for i in range(0, n, CHUNK_ROWS)]).amax()
     out = torch.empty_like(w)
     for i in range(0, n, CHUNK_ROWS):
@@ -189,8 +228,8 @@ def fake_quant(w: torch.Tensor, fmt: str, rot=None) -> torch.Tensor:
             y = _fq_int(x, 8, 0)
         elif base == "fp8":
             y = _fq_fp8_row(x)
-        elif base == "nvfp4":
-            y = _fq_nvfp4(x, amax)
+        elif base.startswith("nvfp4"):
+            y = _fq_nvfp4(x, amax, search=base in ("nvfp4s", "nvfp4a"), col_w=col_w if base == "nvfp4a" else None)
         else:
             bits, group = map(int, re.match(r"int(\d)g(\d+)", base).groups())
             y = _fq_int(x, bits, group)
@@ -221,6 +260,57 @@ class CkLinear(nn.Module):
                                          convrot_groupsize=CONVROT_GROUP).reshape(shape)
 
 
+def quant_experts(t: torch.Tensor, fmt: str, rot, col_w: torch.Tensor | None = None) -> torch.Tensor:
+    """[E, out, in] routed experts, each expert its own tensor (its own nvfp4 global scale);
+    `col_w` [E, in] for nvfp4a."""
+    if fmt == "int8ck":
+        raise SystemExit("experts: int8ck is a linear kernel; use a weight-only format")
+    return torch.stack([fake_quant(t[e], fmt, rot, None if col_w is None else col_w[e]) for e in range(t.shape[0])])
+
+
+class ExpertStats:
+    """Per source, per expert: sums of r^2 x^2 over routed inputs of gate_up (x) and down
+    (act(gate) * up), and routed token counts. Fed by a forward pre-hook on the experts module."""
+
+    def __init__(self):
+        self.src = None
+        self.s: dict[str, dict[str, torch.Tensor]] = {}
+
+    def hook(self, mod, args):
+        x, idx, wts = args[0], args[1], args[2]
+        E = mod.gate_up_proj.shape[0]
+        st = self.s.setdefault(self.src, {
+            "gu": torch.zeros(E, x.shape[-1], device=x.device), "dn": torch.zeros(E, mod.down_proj.shape[-1], device=x.device),
+            "n": torch.zeros(E, device=x.device)})
+        x = x.reshape(-1, x.shape[-1]).float()
+        flat_e, r2 = idx.reshape(-1), wts.reshape(-1).float().pow(2)
+        tok = torch.arange(x.shape[0], device=x.device).repeat_interleave(idx.shape[-1])
+        st["gu"].index_add_(0, flat_e, r2[:, None] * x.pow(2)[tok])
+        st["n"].index_add_(0, flat_e, torch.ones_like(r2))
+        for e in torch.unique(flat_e).tolist():
+            m = flat_e == e
+            g, u = F.linear(x[tok[m]].to(mod.gate_up_proj.dtype), mod.gate_up_proj[e]).float().chunk(2, -1)
+            st["dn"][e] += (r2[m][:, None] * (mod.act_fn(g) * u).pow(2)).sum(0)
+
+    def weights(self, src: str) -> dict[str, torch.Tensor]:
+        """Channel weights [E, in] per expert tensor, each row normalized to mean 1."""
+        if src == "all":
+            parts = list(self.s.values())
+            st = {k: sum(p[k] for p in parts) for k in ("gu", "dn", "n")}
+        elif src in self.s:
+            st = self.s[src]
+        else:
+            raise SystemExit(f"nvfp4a~{src}: no statistics for {src!r} (sources: {', '.join(self.s)})")
+        out = {}
+        for key, name in (("gu", "gate_up_proj"), ("dn", "down_proj")):
+            v = st[key] / st[key].mean(-1, keepdim=True).clamp_min(1e-30)  # per expert, mean 1
+            g = st[key].sum(0)
+            g = g / g.mean().clamp_min(1e-30)
+            a = (st["n"] / (st["n"] + CALIB_PRIOR))[:, None]
+            out[name] = torch.where(st["n"][:, None] > 0, a * v + (1 - a) * g, g)
+        return out
+
+
 def quantized_module(lin: nn.Linear, fmt: str, rot) -> nn.Module:
     if fmt == "int8ck":
         return CkLinear(lin.weight.data)
@@ -249,6 +339,8 @@ class Rule:
     def matches(self, name: str, layer: int | None) -> bool:
         if self.layers is not None and (layer is None or layer not in self.layers):
             return False
+        if self.part == "experts":
+            return ".mlp.experts." in name
         part = sweep_part(name)
         if self.part == "dense":
             return part.startswith("proj_")
@@ -268,6 +360,8 @@ def parse_configs(a) -> dict[str, list[Rule]]:
         if not eq:
             name, rules = spec, spec
         cfgs[name] = [Rule(r) for r in rules.split("+")]
+        if any(ACT_FMT_RE.match(r.fmt) and r.part != "experts" for r in cfgs[name]):
+            raise SystemExit("nvfp4a~SRC is for the `experts` part only")
         if any(r.fmt == "int8ck" and r.part == "router" for r in cfgs[name]):
             raise SystemExit("the router has no int8ck path; use a weight-only format")
     return cfgs
@@ -284,15 +378,28 @@ def fmt_for(rules: list[Rule], name: str, layer: int | None) -> str:
 # ---------------------------------------------------------------- weights
 
 class Weights:
-    def __init__(self, root: Path, index: str = INDEX):
-        self.root = root
-        self.map = json.loads((root / index).read_text())["weight_map"]
-        self._h: dict[str, object] = {}
+    """Tensors by name over one or more folders; with several, the first folder holding a name wins
+    (DENSE, PLE_FP8, then MODEL: MODEL's shard 11 also holds 8 bf16 n-gram shards)
+    and a folder's index entries whose shard is absent are skipped."""
+
+    def __init__(self, root: Path | list[Path], index: str = INDEX):
+        roots = root if isinstance(root, list) else [root]
+        self.root = roots[0]
+        self.map: dict[str, str] = {}
+        self._path: dict[str, Path] = {}
+        for r in roots:
+            for k, f in json.loads((r / index).read_text())["weight_map"].items():
+                if k not in self._path and (len(roots) == 1 or (r / f).exists()):
+                    self.map[k], self._path[k] = f, r / f
+        self._h: dict[Path, object] = {}
+
+    def path(self, k: str) -> Path:
+        return self._path[k]
 
     def get(self, k: str) -> torch.Tensor:
-        f = self.map[k]
+        f = self._path[k]
         if f not in self._h:
-            self._h[f] = safe_open(self.root / f, "pt", device="cpu")
+            self._h[f] = safe_open(f, "pt", device="cpu")
         return self._h[f].get_tensor(k)
 
     def prefix(self, p: str) -> dict[str, torch.Tensor]:
@@ -314,7 +421,8 @@ def nvfp4_dequant(packed, scale, scale_2, dtype=torch.bfloat16, chunk=32) -> tor
 
 
 class MemmapNgram(nn.Module):
-    """route.py's n-gram table, read row by row from the bf16 shards; fp8 e4m3 cast optional."""
+    """route.py's n-gram table, read row by row from the shards (bf16, or fp8 e4m3 as make_ple.py
+    stores it: the same values as the bf16 table's fp8 cast); fp8 e4m3 cast optional for bf16."""
 
     def __init__(self, w: Weights, layer: int, fp8: bool):
         super().__init__()
@@ -323,24 +431,30 @@ class MemmapNgram(nn.Module):
         self.parts, self.fp8 = [], fp8
         for i in range(n):
             k = f"{pre}{i}.weight"
-            path = w.root / w.map[k]
+            path = w.path(k)
             with open(path, "rb") as fh:
                 hl = struct.unpack("<Q", fh.read(8))[0]
                 h = json.loads(fh.read(hl))
             m = h[k]
-            assert m["dtype"] == "BF16"
             rows, dim = m["shape"]
-            self.parts.append(np.memmap(path, np.uint16, "r", offset=8 + hl + m["data_offsets"][0], shape=(rows, dim)))
+            if i and (m["dtype"] == "F8_E4M3") != self.stored_fp8:
+                raise SystemExit(f"{k}: n-gram shards of mixed dtypes")
+            self.stored_fp8 = m["dtype"] == "F8_E4M3"
+            assert m["dtype"] == "BF16" or (self.stored_fp8 and fp8), (k, m["dtype"], "fp8 table needs --ple-table fp8")
+            dt = np.uint8 if self.stored_fp8 else np.uint16
+            self.parts.append(np.memmap(path, dt, "r", offset=8 + hl + m["data_offsets"][0], shape=(rows, dim)))
         self.rows, self.dim = rows, dim
         self.weight = torch.empty(0)  # the model reads .weight.device
 
     def forward(self, ids: torch.Tensor) -> torch.Tensor:
         flat = ids.reshape(-1).cpu().numpy()
-        out = np.empty((flat.size, self.dim), np.uint16)
+        out = np.empty((flat.size, self.dim), np.uint8 if self.stored_fp8 else np.uint16)
         shard, local = flat // self.rows, flat % self.rows
         for s in np.unique(shard):
             m = shard == s
             out[m] = self.parts[s][local[m]]
+        if self.stored_fp8:
+            return torch.from_numpy(out).to(DEV).view(torch.float8_e4m3fn).to(torch.bfloat16).reshape(*ids.shape, self.dim)
         t = torch.from_numpy(out.view(np.int16)).view(torch.bfloat16).to(DEV)
         if self.fp8:
             t = t.to(torch.float8_e4m3fn).to(torch.bfloat16)
@@ -360,6 +474,27 @@ def load_samples(tasks: list[str], limit: int) -> list[dict]:
                 raise SystemExit(f"{task}/{sid} has image tokens; only text tasks are supported")
             out.append({"task": task, "id": str(sid), "tok": torch.from_numpy(z[f"tok_{i}"].astype(np.int64)),
                         "role": role})
+    return out
+
+
+def load_calib(npz_tasks: str, text_globs: str, text_tokens: int, chunk: int = 2048) -> list[dict]:
+    """`calib` sequences, never scored: text tokens of analysis/out tasks (image tokens dropped)
+    and up to `text_tokens` tokens of text files, cut into `chunk`-token pieces."""
+    out = []
+    for task in (t for t in npz_tasks.split(",") if t):
+        z = np.load(REF / f"{task}.npz")
+        for i, sid in enumerate(z["ids"]):
+            tok = z[f"tok_{i}"][z[f"role_{i}"] != 1].astype(np.int64)
+            out.append({"task": "calib", "id": f"{task}/{sid}", "tok": torch.from_numpy(tok[:chunk])})
+    globs = [g for g in text_globs.split(",") if g]
+    if globs:
+        import glob as _glob
+        from transformers import AutoTokenizer
+        tk = AutoTokenizer.from_pretrained(MODEL / "tokenizer-compat")
+        files = sorted(f for g in globs for f in _glob.glob(g, recursive=True))
+        ids = tk.encode("\n\n".join(open(f, errors="ignore").read() for f in files))[:text_tokens]
+        for j in range(0, len(ids), chunk):
+            out.append({"task": "calib", "id": f"text/{j}", "tok": torch.tensor(ids[j:j + chunk])})
     return out
 
 
@@ -397,6 +532,9 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="samples per task (0 = all)")
     ap.add_argument("--layers", type=int, default=0, help="run only the first N layers (smoke)")
     ap.add_argument("--experts", choices=("nvfp4", "bf16"), default="nvfp4")
+    ap.add_argument("--calib-npz", default="", help="analysis/out tasks whose text tokens (images dropped) form `calib`")
+    ap.add_argument("--calib-text", default="", help="comma-separated globs of text files for `calib`")
+    ap.add_argument("--calib-text-tokens", type=int, default=8192, help="tokens taken from --calib-text")
     ap.add_argument("--ple-table", choices=("fp8", "bf16"), default="fp8")
     ap.add_argument("--local-fmts", default="int8ck,int8,fp8,nvfp4,nvfp4r,int4g128,int4g128r,int4g32",
                     help="formats for the per-module table ('' = skip)")
@@ -425,33 +563,40 @@ def main():
     n_layers = a.layers or tcfg.num_hidden_layers
     full = n_layers == tcfg.num_hidden_layers
     score = full or a.head
-    w = Weights(MODEL)
+    w = Weights([DENSE, PLE_FP8, MODEL])
     we = Weights(EXPERTS, EXPERTS_INDEX) if a.experts == "nvfp4" else None
+    if we and any(r.part == "experts" for rules in cfgs.values() for r in rules):
+        raise SystemExit("`experts` rules quantize the bf16 experts: add --experts bf16")
 
     # ---- front: embedding and per-sample layer kwargs
     samples = load_samples(a.tasks.split(","), a.limit)
+    act_srcs = {m.group(1) for rules in cfgs.values() for r in rules if (m := ACT_FMT_RE.match(r.fmt))}
+    calib = load_calib(a.calib_npz, a.calib_text, a.calib_text_tokens) if act_srcs & {"calib", "all"} else []
+    if act_srcs & {"calib"} and not calib:
+        raise SystemExit("nvfp4a~calib needs --calib-npz or --calib-text")
     with torch.device("meta"):
         tm = Q.Qwen4MoeTextModel(tcfg)
     tm.embed_tokens = nn.Embedding.from_pretrained(w.get(LM + "embed_tokens.weight").to(DEV))
     tm.rotary_emb = Q.Qwen4MoeTextRotaryEmbedding(tcfg).to(DEV)
     sink: dict = {}
     tm.layers = nn.ModuleList([Stub(sink)] + [nn.Identity() for _ in range(tcfg.num_hidden_layers - 1)])
-    base_h = []
-    for s in samples:
+    base_h, calib_h = [], []
+    for s in samples + calib:
         with torch.no_grad():
             try:
                 tm(input_ids=s["tok"][None].to(DEV), use_cache=False)
             except Stop:
                 pass
         s["kw"] = dict(sink["kw"])
-        base_h.append(sink["h"].to(torch.bfloat16))
+        (calib_h if s["task"] == "calib" else base_h).append(sink["h"].to(torch.bfloat16))
     del tm, sink
     torch.cuda.empty_cache()
     same = {c: True for c in cfgs}  # stream still identical to base's
     H: dict[str, list | None] = {c: None for c in cfgs}
     H["base"] = base_h
     ntok = sum(len(s["tok"]) for s in samples)
-    print(f"[{time.time() - t0:5.0f}s] {len(samples)} samples, {ntok} tokens", flush=True)
+    print(f"[{time.time() - t0:5.0f}s] {len(samples)} samples, {ntok} tokens"
+          + (f"; calib {len(calib)} sequences, {sum(len(s['tok']) for s in calib)} tokens" if calib else ""), flush=True)
 
     res = {c: {"rules": [f"{r.part}{'@' + ','.join(map(str, sorted(r.layers))) if r.layers else ''}:{r.fmt}"
                          for r in rules], "router": [], "drift": []} for c, rules in cfgs.items()}
@@ -503,11 +648,22 @@ def main():
                 return f
             hooks += [m.register_forward_pre_hook(grab(n)) for n, m in linears.items()]
             hooks.append(layer.mlp.gate.register_forward_pre_hook(grab(ROUTER)))
+        estats = ExpertStats() if act_srcs else None
+        if estats:
+            hooks.append(layer.mlp.experts.register_forward_pre_hook(estats.hook))
         base_idx, new_base = [], []
         with torch.no_grad():
             for s, h in zip(samples, H["base"]):
+                if estats:
+                    estats.src = s["task"]
                 new_base.append(layer(h, **s["kw"]))
                 base_idx.append(idx_hook["idx"].reshape(-1, 8))
+            if calib:  # base stream only, for the statistics
+                estats.src = "calib"
+                calib_h = [layer(h, **s["kw"]) for s, h in zip(calib, calib_h)]
+        acts_w = {}
+        for src_ in act_srcs:
+            acts_w[src_] = estats.weights(src_)
         for hk in hooks:
             hk.remove()
         layer.mlp.gate.register_forward_hook(capture_idx)
@@ -521,7 +677,8 @@ def main():
                 continue
             plan = {n: f for n in linears if (f := fmt_for(rules, ckpt[n], li)) != "bf16"}
             gate_fmt = fmt_for(rules, ckpt[ROUTER], li)
-            if not plan and gate_fmt == "bf16" and same[c]:
+            exp_fmt = fmt_for([r for r in rules if r.part == "experts"], f"{pre}mlp.experts.", li)
+            if not plan and gate_fmt == "bf16" and exp_fmt == "bf16" and same[c]:
                 H[c] = None
                 res[c]["router"].append(1.0)
                 res[c]["drift"].append(0.0)
@@ -539,6 +696,14 @@ def main():
                 if (ROUTER, gate_fmt) not in qcache:
                     qcache[(ROUTER, gate_fmt)] = nn.Parameter(fake_quant(gate_w.data, gate_fmt, rot), requires_grad=False)
                 layer.mlp.gate.weight = qcache[(ROUTER, gate_fmt)]
+            exp_orig = {}
+            if exp_fmt != "bf16":  # one config per expert format: quantized here, dropped after
+                m_ = ACT_FMT_RE.match(exp_fmt)
+                for n in ("gate_up_proj", "down_proj"):
+                    exp_orig[n] = getattr(layer.mlp.experts, n)
+                    cw = acts_w[m_.group(1)][n] if m_ else None
+                    setattr(layer.mlp.experts, n, nn.Parameter(quant_experts(exp_orig[n].data, exp_fmt, rot, cw),
+                                                               requires_grad=False))
             outs, agree, tok, num, den = [], 0.0, 0, 0.0, 0.0
             with torch.no_grad():
                 for s, h, hb, ib in zip(samples, src, new_base, base_idx):
@@ -552,11 +717,14 @@ def main():
             for parent, attr, m in orig.values():
                 setattr(parent, attr, m)
             layer.mlp.gate.weight = gate_w
+            for n, p_ in exp_orig.items():
+                setattr(layer.mlp.experts, n, p_)
+            del exp_orig
             H[c], same[c] = outs, False
             res[c]["router"].append(agree / tok)
             res[c]["drift"].append((num / den) ** 0.5)
         H["base"] = new_base
-        del qcache
+        del qcache, acts_w, estats
 
         # local table: each module alone, on the base stream's inputs
         for n, xs in acts.items():

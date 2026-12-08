@@ -30,6 +30,22 @@ A variant folder (`scripts/make_variant.py`) links these sources together. The d
   - The repacked Marlin layout is kept on disk in `~/.cache/sglang/paged_experts`.
   - That cache is keyed by variant folder, sglang sources and package versions. A new variant, or a torch upgrade, rewrites 17 GiB once.
 
+### Cost against bf16 experts (2026-12-08, `runs/sweep-experts-1208.json`)
+
+`make sweep SWEEP="--experts bf16 --local-fmts '' --cfg e_jit=experts:jit --cfg e_rtn=experts:nvfp4 --cfg e_srch=experts:nvfp4s"` (145 s). The bf16 experts are the source shards 11-31, downloaded again to `Qwen4-35B-A3B/`; the rest is read from `-dense` and `-PLE-fp8`. Base = bf16 experts, everything else as before.
+
+| experts | KL translate / tag2nl | answer NLL | top-1 agree | router |
+|---|---|---|---|---|
+| bf16 (base) | 0 | 1.072 / 1.666 | 1 | 1 |
+| jit (floor) | 0.037 / 0.019 | 1.072 / 1.673 | 0.951 / 0.942 | 0.927 |
+| nvfp4 RTN (served) | 0.102 / 0.052 | 1.130 / 1.669 | 0.918 / 0.904 | 0.895 |
+| nvfp4s (block-scale search) | 0.092 / 0.047 | 1.078 / 1.660 | 0.921 / 0.902 | 0.899 |
+
+- NVFP4 experts are the largest measured loss: 2.7x the floor's KL, against the 8-bit dense parts at the floor.
+- `nvfp4s` (per 16-block, the e4m3 scale of amax/6 times 0.75-1.1 with the least squared error; same format) cuts weight rel err 0.094 → 0.086 and about 15% of the KL above the floor. The translate NLL gap (+0.058 → +0.006) is within its per-sample noise (max |d| 0.09-0.23).
+- ConvRot before nvfp4 does not help (weight rel err 0.0952 vs 0.0940, CPU, layer 0).
+- Activation-weighted scale search (`nvfp4a~SRC`: the block error weighted per input channel by each expert's E[r² x²] on the bf16 stream, mixed with the layer mean by n / (n + 32); `runs/sweep-experts-act-1208.json`, 315 s) adds nothing over `nvfp4s`. KL translate / tag2nl: `nvfp4s` 0.092 / 0.047; weighted by translate 0.099 / 0.045, by tag2nl 0.092 / 0.044, by held-out calib (caption text + `*.md`, 16K tokens) 0.097 / 0.043. Even in-sample (translate on translate) is no better, and drift is higher. With diagonal weights only the block scale choice changes (RTN is still the optimal code per element), so there is little to gain; more needs off-diagonal error compensation (GPTQ).
+
 ## PLE n-gram table: fp8 plain cast
 
 - Cast to float8_e4m3fn with no scale. amax is 2.3, well inside the fp8 range.
