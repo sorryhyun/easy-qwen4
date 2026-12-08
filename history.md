@@ -10,6 +10,16 @@ Older measurements and notes, moved out of `README.md` and `CLAUDE.md` on 2026-1
 - `SGLANG_PAGED_EXPERTS_TRUST_CACHE=1` saves ~8 s of load. Huge-page pinning (`thp_host.py`) runs ~11 GB/s against ~2 GB/s for `cudaHostAlloc`.
 - `uv sync` rebuild of sglang: ~6.5 min. `make sweep`: ~3 min for 25 configs over 20 text samples.
 
+## QSA fp4 KV decode on sm_120 (2026-12-08, questions.md item 2)
+
+Can the QSA sparse decode read the NVFP4 KV directly instead of dequantizing the top-k into a bf16 scratch? Measured with `tests/test_qsa_fp4_xqa.py` (16 Q / 2 KV heads, head_dim 256, page 64, server off):
+
+- sglang's `native_fp4` path cannot be ungated as is. On sm_120 FlashInfer sends `trtllm_batch_decode_with_kv_cache` to xqa, which rejects fp8 Q (bf16/fp16 only) and fp8 output with a non-fp8 KV; the path passes both. Its V scales are also written in trtllm-gen's 4-token interleave, which xqa reads as garbage (rel err 0.3).
+- bf16 Q + NVFP4 KV (uint8 codes, linear e4m3 block scales) + bf16 output works on xqa: rel err vs an fp32 reference 2.3e-3, identical to the bf16-scratch path.
+- The decode call is no faster: 9.6 vs 9.5 us at 2K packed rows (the real shape: indexer budget 2048 -> stride 2112), 13.4 vs 14.8 us at 8K.
+- The gain is the gather alone: the fp4 byte copy writes 3.5x fewer bytes, 2.5 vs 4.7 us per layer at batch 1, 3.3 vs 7.4 at 2, 5.1 vs 12.6 at 4. Over 10 QSA layers that is ~22 us per token at batch 1 (~0.25% of ~8 ms) and ~75 us per step at batch 4.
+- Wiring it in would also need the new token's KV written to the pool before the gather: the native path asserts `new_kv is None`, while today's decode fuses that write into `fused_kv_prepare`. Not adopted.
+
 ## Results (MEM 0.7, through 2026-12-07)
 
 Default variant, `--mem 0.7`, 8K context, up to 4 requests. Measured with dense quantized at load, which loads the same int8 values as the stored folder:
