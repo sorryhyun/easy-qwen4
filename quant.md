@@ -195,7 +195,7 @@ KL(base ‖ cfg) on the answer tokens, translate / tag2nl (top-1 agreement in br
 
 - **Every 8-bit format sits on the floor**, on every part: int8ck, weight-only int8 and fp8 alike. The served int8 dense (`serving` = dense + lm_head int8ck: 0.042 / 0.024) is indistinguishable from bf16 rounding noise. That matches the server checks above.
 - **`layers_rest` at int8 costs nothing** (its mix weights are int8 since, above). It holds the hyper-connection linears (`input_mix_weight_down/up`, `block_inject_weight`), `in_proj_a/b` and `shared_expert_gate`: 342M parameters, 0.64 GiB on the GPU. int8ck on all of it gives KL 0.040 / 0.024, which is the floor. That is about 0.32 GiB, ~5 more resident experts per layer, and the largest free saving left.
-  - Serving it needs more than the regex: sglang fuses the hyper-connection mix into the `hc_mix` persistent kernel (README, pre-copy), which reads bf16 weights.
+  - Serving it needs more than the regex: sglang fuses the hyper-connection mix into the `hc_mix` persistent kernel (`history.md`, pre-copy), which reads bf16 weights.
 - **4 bit**, ranked by KL over floor:
   - shared expert and PLE projections are near the floor, but together they save under 1 K;
   - GDN and attention cost 2-3x the floor (top-1 agreement 0.93 / 0.89 for GDN against 0.95 / 0.94 at the floor). GDN is the only 4-bit part with a large saving (6.7 K);

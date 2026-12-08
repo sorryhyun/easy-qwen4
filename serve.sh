@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Start a long-lived SGLang server for a Qwen4 variant; tests talk to it over HTTP (tests/check_client.py).
 #   ./serve.sh MODEL_DIR [extra launch_server args...]      e.g. ./serve.sh .../nvfp4-dense --kv-cache-dtype bfloat16
-# Env: PORT (30000), MEM (0.7), CTX (8192), PAGED (auto | K | 0 = off), TEXT_ONLY (0 | 1), SGLANG_PAGED_EXPERTS_PRECOPY (0 | 1),
+# Env: PORT (30000), MEM (0.8), CTX (8192), PAGED (auto | K | 0 = off), TEXT_ONLY (0 | 1), SGLANG_PAGED_EXPERTS_PRECOPY (0 | 1),
 #      SGLANG_PAGED_EXPERTS_TRUST_CACHE (1 | 0 = re-run and compare checked experts against the expert cache)
 # Log: runs/server-<model name>.log. Stop with: kill $(cat runs/server.pid)
 set -euo pipefail
 cd "$(dirname "$0")"
 MODEL=$1; shift
-PORT=${PORT:-30000}; MEM=${MEM:-0.7}; CTX=${CTX:-8192}; PAGED=${PAGED:-auto}
+PORT=${PORT:-30000}; MEM=${MEM:-0.8}; CTX=${CTX:-8192}; PAGED=${PAGED:-auto}
 LOG=runs/server-$(basename "$MODEL").log
 
 # Default is multimodal: the model folder's own Qwen4Tokenizer + Qwen4VLProcessor (remote code, tiktoken).
