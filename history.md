@@ -1,6 +1,6 @@
 # History
 
-Older measurements and notes, moved out of `README.md` and `CLAUDE.md` on 2026-12-08. Numbers are as measured then; settings have changed since (e.g. `MEM` default 0.7 -> 0.8 on 2026-12-08: K 88 -> 110 at 8K context, 4 requests, 1.37 GB free after boot).
+Older measurements and notes, moved out of `README.md` and `CLAUDE.md` on 2026-12-08. Numbers are as measured then; settings have changed since (e.g. `MEM` default 0.7 -> 0.8 on 2026-12-08: K 88 -> 110 at 8K context, 4 requests, 1.37 GB free after boot; then CTX 8192 x 4 requests -> 131072 x 2 the same day: K 89, 1.41 GB free, boot 76 s).
 
 ## Boot and build timings (as of 2026-12-08)
 

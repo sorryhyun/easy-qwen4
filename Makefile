@@ -1,6 +1,6 @@
 # Works without activating the venv: everything runs through .venv/bin/python.
 #   make launch            server (+ chat UI) and wait until healthy
-#   make launch ARGS="--kv-cache-dtype bfloat16"   extra launch_server args; MEM= CTX= PAGED= TEXT_ONLY=1 also apply
+#   make launch ARGS="--kv-cache-dtype bfloat16"   extra launch_server args; MEM= CTX= REQS= PAGED= TEXT_ONLY=1 also apply
 #   make stop | status | logs | ui | bench | check
 #   make sweep SWEEP="--each int8ck,nvfp4"   per-part quantization loss, GPU, no server (stop the server first)
 SHELL := /bin/bash

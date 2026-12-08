@@ -43,7 +43,7 @@ make sweep SWEEP="--each int8ck,nvfp4"   # per-part quantization loss on the GPU
 
 - `make launch MODEL=DIR` serves another variant.
 - `ARGS="..."` passes extra `launch_server` flags.
-- `serve.sh` reads the environment variables `MEM`, `CTX`, `PAGED` and `TEXT_ONLY=1`. `TEXT_ONLY=1` drops the vision tower, which frees two resident experts' worth of VRAM.
+- `serve.sh` reads the environment variables `MEM` (0.8), `CTX` (131072), `REQS` (2 running requests), `PAGED` and `TEXT_ONLY=1`. `TEXT_ONLY=1` drops the vision tower, which frees two resident experts' worth of VRAM.
 - The API is at `http://127.0.0.1:30000/v1`.
 
 ## Weights

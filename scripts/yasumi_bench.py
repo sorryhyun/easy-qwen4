@@ -3,7 +3,8 @@
 Sends each image with one prompt at the given reasoning efforts (chat_template_kwargs), the model
 card's thinking-mode sampling (temperature 1.0, top_p 0.95, top_k 20), and writes
 {"q1-high": {content, reasoning, finish, usage, sec}, ...} like runs/yasumi-1207.json. The server
-runs without a reasoning parser, so special tokens are kept and the text is split at </think>.
+splits the reasoning out (--reasoning-parser qwen4); without a parser the content, decoded with
+special tokens kept, is split at </think>.
 Prints each answer under its key from answer.md (`Q1: ...` lines); grading is by reading them.
 
   .venv/bin/python scripts/yasumi_bench.py --effort high --out runs/yasumi-X.json  (make yasumi)
@@ -69,7 +70,10 @@ def ask(url, image, effort, max_tokens):
     with urllib.request.urlopen(req, timeout=1800) as r:
         out = json.load(r)
     choice = out["choices"][0]
-    reasoning, answer = split_reasoning(choice["message"]["content"] or "")
+    msg = choice["message"]
+    reasoning, answer = split_reasoning(msg["content"] or "")
+    if msg.get("reasoning_content"):
+        reasoning = msg["reasoning_content"].strip()
     return {
         "content": answer,
         "reasoning": reasoning,

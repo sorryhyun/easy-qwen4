@@ -16,9 +16,9 @@ Overview and setup: `README.md`. How each part is quantized and measured: `quant
 
 Everything runs through `.venv/bin/python`; no venv activation needed.
 
-- `make launch` (server + chat UI, multimodal, waits for `/health`), `make stop | status | logs`. `MODEL=DIR` serves another variant (default `data/qwen4-variants/nvfp4-ple-dense-int8`); `ARGS="..."` adds `launch_server` flags; `serve.sh` env `MEM` (0.8), `CTX` (8192), `PAGED` (`auto` | K | `0` = off), `PORT`, `TEXT_ONLY=1`.
+- `make launch` (server + chat UI, multimodal, waits for `/health`), `make stop | status | logs`. `MODEL=DIR` serves another variant (default `data/qwen4-variants/nvfp4-ple-dense-int8`); `ARGS="..."` adds `launch_server` flags; `serve.sh` env `MEM` (0.8), `CTX` (131072), `REQS` (2), `PAGED` (`auto` | K | `0` = off), `PORT`, `TEXT_ONLY=1`.
 - `make check`: `tests/check_client.py OUT.jsonl [--limit N] [--skip-decode | --decode-only]` against the running server (router agreement vs fp32 reference, NLL/ppl/top-1, greedy decode). Resumable JSONL.
-- `make bench`: `bench_decode.py [--ctx 200,1000,3600] [--bs 1,2,4] [--n 256] [--out J]`, decode tok/s excluding prefill, plus paged-expert hit/miss deltas.
+- `make bench`: `bench_decode.py [--ctx 200,1000,3600] [--bs 1,2] [--n 256] [--out J]`, decode tok/s excluding prefill, plus paged-expert hit/miss deltas.
 - `make yasumi`: `scripts/yasumi_bench.py`, explain-the-comic bench on `yasumi/q*.png` at reasoning effort high, printing each answer under its key from `yasumi/answer.md`; graded by reading. `--show J` reprints a saved run.
 - `make sweep SWEEP="--each int8ck,nvfp4 --cfg NAME=PART[@LAYERS]:FMT"`: `scripts/quant_sweep.py`, per-part quantization loss of the dense weights without the server (answer NLL / KL / router agreement vs bf16 dense, per-module output error). Needs the GPU free (`make stop`); `jit` format = 1-ulp noise floor; `--limit 1 --layers 2` to smoke-test. Uses transformers 5.26 (Qwen4 modules), overridden in `pyproject.toml` over sglang's pin.
 - Unit tests are standalone scripts, not pytest, and need no server: `.venv/bin/python tests/test_paged_stats.py`.

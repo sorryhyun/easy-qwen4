@@ -4,7 +4,7 @@ For each case it streams N greedy tokens (ignore_eos) and times from the first s
 the last, so prefill/TTFT is reported separately. Batch > 1 sends that many concurrent requests
 with distinct prompts; tok/s is the aggregate.
 
-  .venv/bin/python bench_decode.py [--ctx 200,1000,3600] [--bs 1,2,4] [--n 256] [--out runs/bench.json]
+  .venv/bin/python bench_decode.py [--ctx 200,1000,3600] [--bs 1,2] [--n 256] [--out runs/bench.json]
       [--text 'sglang-src/docs/**/*.md*']
 
 The default prompts come from the reference samples (13.9K tokens). --text tokenizes the matching
@@ -111,7 +111,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:30000")
     ap.add_argument("--ctx", default="200,1000,3600")
-    ap.add_argument("--bs", default="1,2,4")
+    ap.add_argument("--bs", default="1,2")
     ap.add_argument("--n", type=int, default=256)
     ap.add_argument("--warmup", type=int, default=1)
     ap.add_argument("--out", type=Path, default=Path("runs/bench.json"))

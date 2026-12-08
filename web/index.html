@@ -47,9 +47,9 @@
 <body>
 <header>
   <h1>Qwen4-35B-A3B</h1>
-  <label><input type="checkbox" id="think"> thinking</label>
+  <label><input type="checkbox" id="think" checked> thinking</label>
   <label>temp <input type="number" id="temp" step="0.1" min="0" max="2" placeholder="default"></label>
-  <label>max tokens <input type="number" id="maxtok" value="2048" min="1"></label>
+  <label>max tokens <input type="number" id="maxtok" value="16384" min="1"></label>
   <label>system <input type="text" id="system" placeholder="(none)" style="width:180px"></label>
   <button type="button" id="clear">clear</button>
   <span id="status">connecting…</span>
@@ -151,7 +151,7 @@ async function send(text, images) {
 
   const messages = ($("system").value ? [{ role: "system", content: $("system").value }] : []).concat(history);
   const req = { model, messages, stream: true, stream_options: { include_usage: true },
-                max_tokens: +$("maxtok").value || 2048,
+                max_tokens: +$("maxtok").value || 16384,
                 chat_template_kwargs: { enable_thinking: $("think").checked },
                 separate_reasoning: true };
   if ($("temp").value !== "") req.temperature = +$("temp").value;
