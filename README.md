@@ -67,7 +67,7 @@ make sweep SWEEP="--each int8ck,nvfp4"   # per-part quantization loss on the GPU
 
 ## Weights
 
-Everything lives on `data/`. A variant folder is mostly symlinks to these parts:
+Everything lives on `data/` (NVMe). A variant folder is mostly symlinks to these parts:
 
 | folder | contents | script |
 |---|---|---|
@@ -81,7 +81,7 @@ Everything lives on `data/`. A variant folder is mostly symlinks to these parts:
 | `Qwen4-35B-A3B-lm-head-int8/` | `lm_head` int8 + row scales | `scripts/make_lm_head_int8.py` |
 | `qwen4-variants/nvfp4-ple-dense/` | bf16 dense; int8 at load with `--quantization int8ck_nvfp4` | `scripts/make_variant.py` |
 
-The repacked expert cache, `~/.cache/sglang/paged_experts`, is a symlink to `Qwen4-35B-A3B-NVFP4-paged/`. Each variant gets its own 17 GiB entry there, written on that variant's first start.
+The repacked expert cache, `~/.cache/sglang/paged_experts`, is a symlink to `Qwen4-35B-A3B-NVFP4-paged/`. Each variant gets its own 17 GiB entry there, written on that variant's first start (and again after its weight files move: the key holds their real paths and mtimes).
 
 ## Layout
 
