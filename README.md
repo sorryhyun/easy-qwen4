@@ -15,7 +15,7 @@ The weights do not fit on the card, so the model is split across the GPU and hos
 - **Dense linears**: int8 on the GPU. The memory this frees goes to more resident experts.
 - **KV cache**: fp4.
 
-How each part is quantized, and what it costs in quality: [`quant.md`](quant.md). Status and next steps: [`plan.md`](plan.md).
+How each part is quantized, and what it costs in quality: [`quant.md`](quant.md).
 
 ## Results
 
