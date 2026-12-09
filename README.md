@@ -42,6 +42,7 @@ make status | logs | stop
 make check       # accuracy against the fp32 reference (tests/check_client.py)
 make bench       # decode tok/s per context length and batch size (bench_decode.py)
 make sweep SWEEP="--each int8ck,nvfp4"   # per-part quantization loss on the GPU, no server (scripts/quant_sweep.py)
+make yasumi      # explain-the-comic bench on yasumi/q*.png (comics by @horideiyasumi, see yasumi/README.md)
 ```
 
 - `make launch MODEL=DIR` serves another variant.
