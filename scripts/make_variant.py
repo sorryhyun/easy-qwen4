@@ -35,7 +35,7 @@ def link(out: Path, p: Path):
     dst = out / p.name
     if dst.is_symlink() or dst.exists():
         dst.unlink()
-    dst.symlink_to(p)
+    dst.symlink_to(p.resolve())
 
 
 def is_expert(name):
@@ -110,7 +110,7 @@ def main():
     if int8ck and not args.nvfp4_experts:
         raise SystemExit(f"{args.dense} is int8ck ({int8ck}): it needs --nvfp4-experts")
     if args.nvfp4_experts:
-        cfg["qwen4_experts_path"] = str(args.experts8 or EXPERTS)
+        cfg["qwen4_experts_path"] = str((args.experts8 or EXPERTS).resolve())
         cfg["quantization_config"] = {
             "quant_method": "int8ck_nvfp4" if int8ck else "modelopt",
             "quant_algo": "W4A16_NVFP4",

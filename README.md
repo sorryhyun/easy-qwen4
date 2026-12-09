@@ -52,7 +52,7 @@ make yasumi      # explain-the-comic bench on yasumi/q*.png (comics by @horideiy
 
 ## Building the weights
 
-`make download` needs none of this. On the development machine everything lives on `data/` (NVMe), and a variant folder is mostly symlinks to these parts:
+`make download` needs none of this. On the development machine everything lives in `data/` (untracked; a symlink to an NVMe disk), and the scripts' default paths are relative to the repo root. A variant folder is mostly symlinks to these parts:
 
 | folder | contents | script |
 |---|---|---|

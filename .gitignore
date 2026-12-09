@@ -9,3 +9,5 @@ runs/
 models/
 local.mk
 CLAUDE.local.md
+# the weights disk (symlink); scripts' default paths are relative to it
+/data
