@@ -46,6 +46,20 @@ A variant folder (`scripts/make_variant.py`) links these sources together. The d
 - ConvRot before nvfp4 does not help (weight rel err 0.0952 vs 0.0940, CPU, layer 0).
 - Activation-weighted scale search (`nvfp4a~SRC`: the block error weighted per input channel by each expert's E[r² x²] on the bf16 stream, mixed with the layer mean by n / (n + 32); `runs/sweep-experts-act-1208.json`, 315 s) adds nothing over `nvfp4s`. KL translate / tag2nl: `nvfp4s` 0.092 / 0.047; weighted by translate 0.099 / 0.045, by tag2nl 0.092 / 0.044, by held-out calib (caption text + `*.md`, 16K tokens) 0.097 / 0.043. Even in-sample (translate on translate) is no better, and drift is higher. With diagonal weights only the block scale choice changes (RTN is still the optimal code per element), so there is little to gain; more needs off-diagonal error compensation (GPTQ).
 
+### 8-bit experts instead (2026-12-09, not adopted)
+
+Per-row int8 or fp8 routed experts, to trade NVFP4's loss for size. Not adopted: twice the bytes per expert halves K, and decode is paging-bound.
+
+- **Format** (`scripts/make_experts_8bit.py {int8,fp8}`, 113 s on the GPU): from the bf16 source experts, `X` int8 or float8_e4m3fn `[E, out, in]` and `X_scale` fp32 `[E, out, 1]` (row amax / 127 or / 448). 3.15 MB per expert against NVFP4's 1.77 MB; 30.1 GiB for all 40 layers.
+- **Serving**: `make_variant.py --experts8 DIR` sets `int8ck_experts: int8|fp8`, and `int8ck.py` gives FusedMoE `W8A8Int8MoEMethod` / `W8A8FP8MoEMethod`: triton W8A8, per-token dynamic activation scales (paged experts already supports both formats). The triton runner is used whatever `--moe-runner-backend` says.
+- **Unit test** (`tests/test_experts_8bit.py`, layer 5, 64 experts, random unit inputs): weight rel err int8 0.008-0.012, fp8 0.026; MoE output vs an fp32 reference on the bf16 weights int8 0.025, fp8 0.060 (bf16 triton 0.004). fp8's error is mostly its activation quantization (0.044 against the dequantized weights). One layer at bs 1 in a graph: bf16 32 us, fp8 27 us, int8 18 us.
+- **Server**, int8 (`qwen4-variants/int8e-ple-dense-int8`, defaults `MEM=0.8 CTX=131072 REQS=2`; `runs/bench-int8experts-k49.json`):
+  - K = 49 (5.76 GiB) against 89 with NVFP4.
+  - Decode bs 1: 67-79 tok/s (hit rate 0.80-0.85, 1.2-1.6 misses per layer per step). bs 2: 67-69 tok/s total (4.1-4.2 misses per layer per step, 15 distinct experts per layer).
+  - Host RAM: 59 of 62 GB used after boot (int8 store 30 GiB + PLE 19 GiB). The first boot wrote the expert cache in 13 min, slowed by memory pressure. Later boots take 106 s to `/health` (load_weight 52 s).
+  - `make yasumi` 0/4 with the same language mixing as NVFP4 (`runs/yasumi-high-int8experts-1209-1223.json`).
+  - `make check` was not run. fp8 was only unit-tested; its bytes, and so its speed, are the same as int8.
+
 ## PLE n-gram table: fp8 plain cast
 
 - Cast to float8_e4m3fn with no scale. amax is 2.3, well inside the fp8 range.

@@ -73,7 +73,7 @@ The repacked expert cache, `~/.cache/sglang/paged_experts`, is a symlink to `Qwe
   - pre-copy off by default, with env knobs (`layers/moe/paged_experts/precopy.py`);
   - the token embedding in pinned host memory, and the int8 `lm_head` option (`models/qwen4_exp.py`, `int8ck.py`).
 - `scripts/`: weight builders, and `quant_sweep.py` (per-part quantization loss without the server; `quant.md`).
-- `tests/`: unit tests that need no server (`test_int8ck.py`, `test_paged_stats.py`, `test_embed_lm_head.py`, `test_quant_sweep.py`) and server checks (`check_client.py`, `check_forward.py`).
+- `tests/`: unit tests that need no server (`test_int8ck.py`, `test_experts_8bit.py`, `test_paged_stats.py`, `test_embed_lm_head.py`, `test_quant_sweep.py`) and server checks (`check_client.py`, `check_forward.py`).
 - `serve.sh`, `Makefile`, `bench_decode.py`.
 - `ui.py` + `web/`: the chat UI.
 - `runs/`: logs, results, pid files.

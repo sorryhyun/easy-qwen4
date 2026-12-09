@@ -2,6 +2,8 @@
 
   --layers N        keep the first N decoder layers (layer_types truncated); loader skips the rest
   --nvfp4-experts   routed experts from the NVFP4 folder (W4A16_NVFP4, all dense layers excluded)
+  --experts8 DIR    routed experts from DIR instead (make_experts_8bit.py output, fp8 or int8 per
+                    row, triton W8A8 MoE); needs an int8ck --dense, sets `int8ck_experts`
   --ple-fp8         n-gram table stored fp8 (cast from the bf16 shards at load)
   --ple DIR         n-gram table from DIR (make_ple.py output, already fp8); implies --ple-fp8
   --dense DIR       every other non-expert tensor from DIR (scripts/make_dense.py output); a
@@ -12,7 +14,7 @@
   A source shard is linked only if it still holds a tensor nothing else provides (routed experts
   count as provided with --nvfp4-experts); the index is merged.
 
-  .venv/bin/python scripts/make_variant.py OUT [--layers 4] [--nvfp4-experts] [--ple-fp8 | --ple DIR] [--dense DIR] [--lm-head DIR]
+  .venv/bin/python scripts/make_variant.py OUT [--layers 4] [--nvfp4-experts | --experts8 DIR] [--ple-fp8 | --ple DIR] [--dense DIR] [--lm-head DIR]
 """
 
 import argparse
@@ -65,6 +67,7 @@ def main():
     ap.add_argument("out", type=Path)
     ap.add_argument("--layers", type=int, default=0)
     ap.add_argument("--nvfp4-experts", action="store_true")
+    ap.add_argument("--experts8", type=Path)
     ap.add_argument("--ple-fp8", action="store_true")
     ap.add_argument("--ple", type=Path)
     ap.add_argument("--dense", type=Path)
@@ -72,6 +75,12 @@ def main():
     args = ap.parse_args()
     if args.ple:
         args.ple_fp8 = True
+    experts8 = None
+    if args.experts8:
+        if args.nvfp4_experts:
+            raise SystemExit("--experts8 and --nvfp4-experts are exclusive")
+        experts8 = json.loads((args.experts8 / "experts.safetensors.index.json").read_text())["metadata"]["experts_8bit"]
+        args.nvfp4_experts = True  # the same layout otherwise: experts from a second folder
 
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -101,7 +110,7 @@ def main():
     if int8ck and not args.nvfp4_experts:
         raise SystemExit(f"{args.dense} is int8ck ({int8ck}): it needs --nvfp4-experts")
     if args.nvfp4_experts:
-        cfg["qwen4_experts_path"] = str(EXPERTS)
+        cfg["qwen4_experts_path"] = str(args.experts8 or EXPERTS)
         cfg["quantization_config"] = {
             "quant_method": "int8ck_nvfp4" if int8ck else "modelopt",
             "quant_algo": "W4A16_NVFP4",
@@ -112,8 +121,12 @@ def main():
             cfg["quantization_config"]["int8ck_serialized"] = True
         if args.lm_head:
             cfg["quantization_config"]["int8ck_lm_head"] = True
+        if experts8:
+            if not int8ck:
+                raise SystemExit("--experts8 needs an int8ck --dense folder (make_dense_int8.py)")
+            cfg["quantization_config"]["int8ck_experts"] = experts8
     (out / "config.json").write_text(json.dumps(cfg, indent=2))
-    print(f"{out}: layers={tc['num_hidden_layers']} nvfp4={args.nvfp4_experts} ple_fp8={args.ple_fp8} "
+    print(f"{out}: layers={tc['num_hidden_layers']} nvfp4={args.nvfp4_experts and not experts8} experts8={experts8} ple_fp8={args.ple_fp8} "
           f"ple={args.ple} dense={args.dense} int8ck={int8ck or None} lm_head={args.lm_head}")
 
 

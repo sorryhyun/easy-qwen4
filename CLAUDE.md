@@ -32,7 +32,7 @@ Everything runs through `.venv/bin/python`; no venv activation needed.
 - **Paged experts**: K of 256 experts per layer are resident on GPU, the rest pinned on host; auto K takes the static budget (`MEM`) the KV cache leaves. The repacked cache lives in `~/.cache/sglang/paged_experts`, keyed by variant name, its weight files' real paths, sizes and mtimes, and sglang source hashes. Decode is paging-bound, so VRAM freed for more resident K is the main speed lever.
 - **Fork changes** (`sglang-src`, branch `qwen4-local`):
   - `srt/models/qwen4_exp.py`: loads experts from `qwen4_experts_path` (names prefixed `__qwen4_experts__.`); `embed_tokens` in pinned host memory; `int8ck_lm_head` in the quant config makes `lm_head` int8.
-  - `srt/layers/quantization/int8ck.py`: `int8ck_nvfp4` = ModelOpt NVFP4 experts + comfy-kitchen ConvRot int8 dense linears.
+  - `srt/layers/quantization/int8ck.py`: `int8ck_nvfp4` = ModelOpt NVFP4 experts + comfy-kitchen ConvRot int8 dense linears; `int8ck_experts: int8|fp8` serves 8-bit per-row experts on triton W8A8 instead (slower, see `quant.md`).
   - `layers/hyperconnection.py` + `kernels/ops/gemm/hc_mix.py`: hyper-connection mix weights int8 per row, quantized at load.
   - `srt/layers/moe/paged_experts/`: decode hit/miss counters (`executor,residency,stats`); pre-copy off (`precopy.py`); trusted expert cache without the byte check (`expert_cache.py`) read ahead on one thread (`prefetch.py`).
   - `srt/utils/thp_host.py`: pinned host memory on transparent huge pages (PLE table, expert store).
