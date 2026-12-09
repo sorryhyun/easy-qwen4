@@ -1,21 +1,21 @@
 #!/usr/bin/env sh
-# qwen4 bootstrap installer (Linux, NVIDIA RTX 50-series / sm_120).
+# easy-qwen4 bootstrap installer (Linux, NVIDIA RTX 50-series / sm_120).
 #
-#   curl -LsSf https://raw.githubusercontent.com/sorryhyun/qwen4/main/install.sh | sh
+#   curl -LsSf https://raw.githubusercontent.com/sorryhyun/easy-qwen4/main/install.sh | sh
 #
 # Installs uv and a Rust toolchain if missing, guides the CUDA 13.2 toolkit install if missing,
 # clones this repo and the SGLang fork (sorryhyun/sglang, branch qwen4-local) into sglang-src/,
 # and runs `uv sync` (builds sglang; takes a while). Weights come after: `make download`.
 #
 # Options (env vars, since args are awkward through a pipe):
-#   QWEN4_DIR=./somewhere   target directory                  (default: ./qwen4)
+#   QWEN4_DIR=./somewhere   target directory                  (default: ./easy-qwen4)
 #   QWEN4_SKIP_CUDA=1       skip the CUDA 13.2 toolkit install/check
 set -eu
 
-REPO="https://github.com/sorryhyun/qwen4.git"
+REPO="https://github.com/sorryhyun/easy-qwen4.git"
 SGLANG_REPO="https://github.com/sorryhyun/sglang.git"
 SGLANG_BRANCH="qwen4-local"
-DIR="${QWEN4_DIR:-${1:-qwen4}}"
+DIR="${QWEN4_DIR:-${1:-easy-qwen4}}"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }

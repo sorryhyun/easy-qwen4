@@ -22,8 +22,8 @@ How each part is quantized, and what it costs in quality: [`quant.md`](quant.md)
 Linux, x86_64, an NVIDIA RTX 50-series card (tested: 5070 Ti, 16 GB) and 64 GB of RAM: the routed experts and the n-gram table (~40 GB) sit in pinned host memory.
 
 ```bash
-curl -LsSf https://raw.githubusercontent.com/sorryhyun/qwen4/main/install.sh | sh
-cd qwen4
+curl -LsSf https://raw.githubusercontent.com/sorryhyun/easy-qwen4/main/install.sh | sh
+cd easy-qwen4
 make download    # ~44 GB into models/, composed into models/qwen4-35b-a3b-nvfp4-int8
 make launch
 ```
