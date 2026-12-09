@@ -17,19 +17,22 @@ The weights do not fit on the card, so the model is split across the GPU and hos
 
 How each part is quantized, and what it costs in quality: [`quant.md`](quant.md). Past measurements: [`history.md`](history.md).
 
-## Setup
+## Install
 
-Requires:
-
-- CUDA 13.2 toolkit (`/usr/local/cuda-13.2`) and a Rust toolchain (`~/.cargo/env`) for sglang's extensions.
-- The comfy-kitchen wheel at `~/comfy-kitchen/dist/`.
+Linux, x86_64, an NVIDIA RTX 50-series card (tested: 5070 Ti, 16 GB) and 64 GB of RAM: the routed experts and the n-gram table (~40 GB) sit in pinned host memory.
 
 ```bash
-source ~/.cargo/env
-uv sync          # .venv from pyproject.toml / uv.lock: torch 2.14.1+cu132, sglang-src editable, comfy-kitchen
+curl -LsSf https://raw.githubusercontent.com/sorryhyun/qwen4/main/install.sh | sh
+cd qwen4
+make download    # ~44 GB into models/, composed into models/qwen4-35b-a3b-nvfp4-int8
+make launch
 ```
 
-The first server start JIT-compiles the Marlin MoE kernels for sm_120, which takes about 5 minutes. The results are cached in `~/.cache/sglang/jit`.
+`install.sh` installs uv and Rust if missing and offers the CUDA 13.2 toolkit installer. It then clones this repo and the SGLang fork ([`sorryhyun/sglang`](https://github.com/sorryhyun/sglang/tree/qwen4-local), branch `qwen4-local`) into `sglang-src/`, and runs `uv sync`. That builds sglang from source and installs torch 2.14.1+cu132 and the comfy-kitchen wheel from the [anima_lora release](https://github.com/sorryhyun/anima_lora/releases/tag/deps-comfy-kitchen-0.2.41-fp32div).
+
+`make download` (`scripts/download.py`) takes the NVFP4 experts, the int8 dense tensors and the int8 `lm_head` from [`sorryhyun/qwen4-35b-a3b-dismembered`](https://huggingface.co/sorryhyun/qwen4-35b-a3b-dismembered). The fp8 n-gram table comes from [`Qwen/Qwen4-35B-A3B-FP8`](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8). `MODELS=DIR` puts them elsewhere; a `local.mk` (untracked) can set `MODELS` or `MODEL` for a checkout.
+
+The first server start JIT-compiles the Marlin MoE kernels for sm_120, which takes about 5 minutes; they are cached in `~/.cache/sglang/jit`. It also writes the 17 GiB repacked expert cache to `~/.cache/sglang/paged_experts`.
 
 ## Running
 
@@ -46,9 +49,9 @@ make sweep SWEEP="--each int8ck,nvfp4"   # per-part quantization loss on the GPU
 - `serve.sh` reads the environment variables `MEM` (0.8), `CTX` (131072), `REQS` (2 running requests), `PAGED` and `TEXT_ONLY=1`. `TEXT_ONLY=1` drops the vision tower, which frees two resident experts' worth of VRAM.
 - The API is at `http://127.0.0.1:30000/v1`.
 
-## Weights
+## Building the weights
 
-Everything lives on `data/` (NVMe). A variant folder is mostly symlinks to these parts:
+`make download` needs none of this. On the development machine everything lives on `data/` (NVMe), and a variant folder is mostly symlinks to these parts:
 
 | folder | contents | script |
 |---|---|---|
@@ -57,7 +60,7 @@ Everything lives on `data/` (NVMe). A variant folder is mostly symlinks to these
 | `Qwen4-35B-A3B-PLE-fp8/` | n-gram table, fp8 | `scripts/make_ple.py` |
 | `Qwen4-35B-A3B-dense/` | all other tensors, bf16 | `scripts/make_dense.py` |
 | `Qwen4-35B-A3B-dense-int8/` | same, with the dense linears int8 and no `lm_head` | `scripts/make_dense_int8.py` |
-| `Qwen4-35B-A3B-parts/` | `bf16/`: the dense folder's tensors, one file per part (`proj_gdn`, `proj_attn`, `proj_shared_expert`, `proj_ple`, `lm_head`, `embed_tokens`, `vision`, `layers_rest`, `mtp`); private Hub repo `sorryhyun/Qwen4-35B-A3B-parts` | `scripts/make_parts.py` |
+| `Qwen4-35B-A3B-parts/` | `bf16/`: the dense folder's tensors, one file per part (`proj_gdn`, `proj_attn`, `proj_shared_expert`, `proj_ple`, `lm_head`, `embed_tokens`, `vision`, `layers_rest`, `mtp`); Hub repo `sorryhyun/qwen4-35b-a3b-dismembered`, which also holds `nvfp4-experts/`, `dense-int8/` and `lm-head-int8/` for `make download` | `scripts/make_parts.py` |
 | `qwen4-variants/nvfp4-ple-dense-int8/` | default variant | `scripts/make_variant.py OUT --nvfp4-experts --ple DIR --dense DIR --lm-head DIR` |
 | `Qwen4-35B-A3B-lm-head-int8/` | `lm_head` int8 + row scales | `scripts/make_lm_head_int8.py` |
 | `qwen4-variants/nvfp4-ple-dense/` | bf16 dense; int8 at load with `--quantization int8ck_nvfp4` | `scripts/make_variant.py` |

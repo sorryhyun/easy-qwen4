@@ -3,9 +3,13 @@
 #   make launch ARGS="--kv-cache-dtype bfloat16"   extra launch_server args; MEM= CTX= REQS= PAGED= TEXT_ONLY=1 also apply
 #   make stop | status | logs | ui | bench | check
 #   make sweep SWEEP="--each int8ck,nvfp4"   per-part quantization loss, GPU, no server (stop the server first)
+#   make download          weights from the Hub into $(MODELS) and the default variant composed there
+# local.mk (untracked) may set MODELS / MODEL for this checkout.
 SHELL := /bin/bash
 PY    := $(CURDIR)/.venv/bin/python
-MODEL ?= data/qwen4-variants/nvfp4-ple-dense-int8
+-include local.mk
+MODELS ?= $(CURDIR)/models
+MODEL ?= $(MODELS)/qwen4-35b-a3b-nvfp4-int8
 PORT  ?= 30000
 UI_PORT ?= 30080
 ARGS  ?=
@@ -13,9 +17,12 @@ RUNS  := $(CURDIR)/runs
 
 SWEEP ?= --each int8ck,nvfp4
 
-.PHONY: launch server ui wait stop stop-ui status logs bench check sweep yasumi
+.PHONY: launch server ui wait stop stop-ui status logs bench check sweep yasumi download
 
 launch: server ui wait
+
+download:
+	$(PY) scripts/download.py $(MODELS)
 
 server:
 	@if [ -f $(RUNS)/server.pid ] && kill -0 $$(cat $(RUNS)/server.pid) 2>/dev/null; then \

@@ -5,3 +5,6 @@ sglang-src/
 .claude/settings.local.json
 # logs, results, pid files: local only
 runs/
+# weights from `make download`, and this checkout's MODELS / MODEL
+models/
+local.mk

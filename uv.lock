@@ -359,9 +359,9 @@ wheels = [
 [[package]]
 name = "comfy-kitchen"
 version = "0.2.41+fp32div"
-source = { path = "/home/sorryhyun/comfy-kitchen/dist/comfy_kitchen-0.2.41+fp32div-cp312-abi3-linux_x86_64.whl" }
+source = { url = "https://github.com/sorryhyun/anima_lora/releases/download/deps-comfy-kitchen-0.2.41-fp32div/comfy_kitchen-0.2.41%2Bfp32div-cp312-abi3-linux_x86_64.whl" }
 wheels = [
-    { filename = "comfy_kitchen-0.2.41+fp32div-cp312-abi3-linux_x86_64.whl", hash = "sha256:13ec55b7e76b5c6239da6154b1624a66d2db4fd9a989f0783d8682a63e300f32" },
+    { url = "https://github.com/sorryhyun/anima_lora/releases/download/deps-comfy-kitchen-0.2.41-fp32div/comfy_kitchen-0.2.41%2Bfp32div-cp312-abi3-linux_x86_64.whl", hash = "sha256:13ec55b7e76b5c6239da6154b1624a66d2db4fd9a989f0783d8682a63e300f32" },
 ]
 
 [package.metadata]
@@ -2489,7 +2489,7 @@ build = [
 
 [package.metadata]
 requires-dist = [
-    { name = "comfy-kitchen", path = "/home/sorryhyun/comfy-kitchen/dist/comfy_kitchen-0.2.41+fp32div-cp312-abi3-linux_x86_64.whl" },
+    { name = "comfy-kitchen", url = "https://github.com/sorryhyun/anima_lora/releases/download/deps-comfy-kitchen-0.2.41-fp32div/comfy_kitchen-0.2.41%2Bfp32div-cp312-abi3-linux_x86_64.whl" },
     { name = "numpy" },
     { name = "pybase64" },
     { name = "requests" },

@@ -16,7 +16,7 @@ Overview and setup: `README.md`. How each part is quantized and measured: `quant
 
 Everything runs through `.venv/bin/python`; no venv activation needed.
 
-- `make launch` (server + chat UI, multimodal, waits for `/health`), `make stop | status | logs`. `MODEL=DIR` serves another variant (default `data/qwen4-variants/nvfp4-ple-dense-int8`); `ARGS="..."` adds `launch_server` flags; `serve.sh` env `MEM` (0.8), `CTX` (131072), `REQS` (2), `PAGED` (`auto` | K | `0` = off), `PORT`, `TEXT_ONLY=1`.
+- `make launch` (server + chat UI, multimodal, waits for `/health`), `make stop | status | logs`. `MODEL=DIR` serves another variant (default `models/qwen4-35b-a3b-nvfp4-int8` from `make download`; this checkout's untracked `local.mk` sets `data/qwen4-variants/nvfp4-ple-dense-int8`); `ARGS="..."` adds `launch_server` flags; `serve.sh` env `MEM` (0.8), `CTX` (131072), `REQS` (2), `PAGED` (`auto` | K | `0` = off), `PORT`, `TEXT_ONLY=1`.
 - `make check`: `tests/check_client.py OUT.jsonl [--limit N] [--skip-decode | --decode-only]` against the running server (router agreement vs fp32 reference, NLL/ppl/top-1, greedy decode). Resumable JSONL.
 - `make bench`: `bench_decode.py [--ctx 200,1000,3600] [--bs 1,2] [--n 256] [--out J]`, decode tok/s excluding prefill, plus paged-expert hit/miss deltas.
 - `make yasumi`: `scripts/yasumi_bench.py`, explain-the-comic bench on `yasumi/q*.png` at reasoning effort high, printing each answer under its key from `yasumi/answer.md`; graded by reading. `--show J` reprints a saved run.

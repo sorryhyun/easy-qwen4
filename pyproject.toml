@@ -38,7 +38,7 @@ override-dependencies = ["torchaudio==2.11.1", "transformers==5.26.0", "kernels>
 sglang = { path = "sglang-src/python", editable = true }
 torch = { index = "pytorch-cu132" }
 torchaudio = { index = "pytorch-cu132" }
-comfy-kitchen = { path = "/home/sorryhyun/comfy-kitchen/dist/comfy_kitchen-0.2.41+fp32div-cp312-abi3-linux_x86_64.whl" }
+comfy-kitchen = { url = "https://github.com/sorryhyun/anima_lora/releases/download/deps-comfy-kitchen-0.2.41-fp32div/comfy_kitchen-0.2.41%2Bfp32div-cp312-abi3-linux_x86_64.whl" }
 
 [[tool.uv.index]]
 name = "pytorch-cu132"

@@ -18,7 +18,7 @@ args=(--model-path "$MODEL" --trust-remote-code
       --enable-return-routed-experts --disable-radix-cache
       --reasoning-parser qwen4 --tool-call-parser qwen4)
 if [[ ${TEXT_ONLY:-0} == 1 ]]; then
-  args+=(--disable-multimodal --tokenizer-path data/Qwen4-35B-A3B/tokenizer-compat)
+  args+=(--disable-multimodal --tokenizer-path "$MODEL/tokenizer-compat")
 fi
 if [[ $PAGED != 0 ]]; then
   # repacked experts persist via ~/.cache/sglang/paged_experts -> secondary/Qwen4-35B-A3B-NVFP4-paged
