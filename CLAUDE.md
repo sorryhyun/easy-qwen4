@@ -2,7 +2,7 @@
 
 # qwen4: Qwen4-35B-A3B on SGLang (RTX 5070 Ti, sm_120)
 
-Overview and setup: `README.md`. How each part is quantized and measured: `quant.md`. Past measurements and timings: `history.md`. Upstream notes: `data/Qwen4-35B-A3B/{analysis,sglang}.md`.
+Overview and setup: `README.md`. How each part is quantized and measured: `quant.md`. Past measurements and timings: `history.md`. Upstream notes: `$DATA/Qwen4-35B-A3B/{analysis,sglang}.md`. `$DATA` is the weights disk; its path and this machine's variant are in `CLAUDE.local.md` (untracked).
 
 ## Working rules
 
@@ -16,7 +16,7 @@ Overview and setup: `README.md`. How each part is quantized and measured: `quant
 
 Everything runs through `.venv/bin/python`; no venv activation needed.
 
-- `make launch` (server + chat UI, multimodal, waits for `/health`), `make stop | status | logs`. `MODEL=DIR` serves another variant (default `models/qwen4-35b-a3b-nvfp4-int8` from `make download`; this checkout's untracked `local.mk` sets `data/qwen4-variants/nvfp4-ple-dense-int8`); `ARGS="..."` adds `launch_server` flags; `serve.sh` env `MEM` (0.8), `CTX` (131072), `REQS` (2), `PAGED` (`auto` | K | `0` = off), `PORT`, `TEXT_ONLY=1`.
+- `make launch` (server + chat UI, multimodal, waits for `/health`), `make stop | status | logs`. `MODEL=DIR` serves another variant (default `models/qwen4-35b-a3b-nvfp4-int8` from `make download`; an untracked `local.mk` may set another); `ARGS="..."` adds `launch_server` flags; `serve.sh` env `MEM` (0.8), `CTX` (131072), `REQS` (2), `PAGED` (`auto` | K | `0` = off), `PORT`, `TEXT_ONLY=1`.
 - `make check`: `tests/check_client.py OUT.jsonl [--limit N] [--skip-decode | --decode-only]` against the running server (router agreement vs fp32 reference, NLL/ppl/top-1, greedy decode). Resumable JSONL.
 - `make bench`: `bench_decode.py [--ctx 200,1000,3600] [--bs 1,2] [--n 256] [--out J]`, decode tok/s excluding prefill, plus paged-expert hit/miss deltas.
 - `make yasumi`: `scripts/yasumi_bench.py`, explain-the-comic bench on `yasumi/q*.png` at reasoning effort high, printing each answer under its key from `yasumi/answer.md`; graded by reading. `--show J` reprints a saved run.
@@ -28,7 +28,7 @@ Everything runs through `.venv/bin/python`; no venv activation needed.
 
 ## Architecture
 
-- **Weights are composed, not converted in place.** A variant folder (`scripts/make_variant.py OUT --nvfp4-experts --ple DIR --dense DIR`) symlinks sources on `data/`: NVFP4 routed experts, the fp8 PLE n-gram table (`make_ple.py`), and the dense rest (`make_dense.py`, int8 via `make_dense_int8.py`). The config's `qwen4_experts_path` points at the experts folder.
+- **Weights are composed, not converted in place.** A variant folder (`scripts/make_variant.py OUT --nvfp4-experts --ple DIR --dense DIR`) symlinks sources on `$DATA`: NVFP4 routed experts, the fp8 PLE n-gram table (`make_ple.py`), and the dense rest (`make_dense.py`, int8 via `make_dense_int8.py`). The config's `qwen4_experts_path` points at the experts folder.
 - **Paged experts**: K of 256 experts per layer are resident on GPU, the rest pinned on host; auto K takes the static budget (`MEM`) the KV cache leaves. The repacked cache lives in `~/.cache/sglang/paged_experts`, keyed by variant name, its weight files' real paths, sizes and mtimes, and sglang source hashes. Decode is paging-bound, so VRAM freed for more resident K is the main speed lever.
 - **Fork changes** (`sglang-src`, branch `qwen4-local`):
   - `srt/models/qwen4_exp.py`: loads experts from `qwen4_experts_path` (names prefixed `__qwen4_experts__.`); `embed_tokens` in pinned host memory; `int8ck_lm_head` in the quant config makes `lm_head` int8.
@@ -38,5 +38,5 @@ Everything runs through `.venv/bin/python`; no venv activation needed.
   - `srt/utils/thp_host.py`: pinned host memory on transparent huge pages (PLE table, expert store).
   - Env switches back to upstream behavior: `SGLANG_QWEN4_EMBED_OFFLOAD=0`, `SGLANG_QWEN4_HC_MIX_INT8=0`, `SGLANG_PAGED_EXPERTS_PRECOPY=1`, `SGLANG_PAGED_EXPERTS_TRUST_CACHE=0` (`serve.sh` sets 1), `SGLANG_THP_HOST_ALLOC=0`.
 - **Stats path**: `serve.sh` sets `SGLANG_PAGED_EXPERTS_STATS=runs/paged-stats.json`; counters accumulate on device inside the decode CUDA graph and are written only from eager (prefill) steps, so `bench_decode.py` sends a probe prefill to flush them.
-- **Reference data**: checks compare against the fp32 CPU run in `data/Qwen4-35B-A3B/analysis/out/*.npz` (token ids, roles, router top-8 per layer).
+- **Reference data**: checks compare against the fp32 CPU run in `$DATA/Qwen4-35B-A3B/analysis/out/*.npz` (token ids, roles, router top-8 per layer).
 - `ui.py` + `web/`: chat UI on http://127.0.0.1:30080, proxies `/v1` to the server on :30000. `runs/` holds logs (`server-<variant>.log`), JSON results and pid files.

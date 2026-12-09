@@ -8,3 +8,4 @@ runs/
 # weights from `make download`, and this checkout's MODELS / MODEL
 models/
 local.mk
+CLAUDE.local.md
